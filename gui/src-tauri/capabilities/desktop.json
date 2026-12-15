@@ -1,0 +1,23 @@
+{
+  "identifier": "desktop",
+  "description": "Local Mac AI window with explicitly selected workspace access",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:3000/*",
+      "http://127.0.0.1:43127/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "allow-select-workspace",
+    "allow-clear-workspace",
+    "allow-list-workspace",
+    "allow-search-workspace",
+    "allow-read-workspace-file",
+    "allow-authorize-workspace-request",
+    "allow-get-workspace"
+  ]
+}

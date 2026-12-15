@@ -1,0 +1,32 @@
+{
+  "name": "mac-ai-gui",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "next typegen && tsc --noEmit",
+    "desktop:dev": "node scripts/desktop-dev.mjs",
+    "desktop:build": "tauri build",
+    "desktop:bundle-local": "node scripts/bundle-local.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tauri-apps/api": "^2.13.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "node": "^24.24.0",
+    "typescript": "^5.9.3"
+  }
+}

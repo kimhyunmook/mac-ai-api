@@ -1,0 +1,55 @@
+# mac-ai-api 아키텍처
+
+Python 3.12 + FastAPI가 API·AI 도구·세션·모델 관리의 기준입니다. Next.js는 기존 TypeScript GUI와 서버 측 API 중계를 유지합니다. Tauri의 Rust는 네이티브 폴더 선택, ACL, Python/Next 프로세스 관리만 담당합니다. 추론은 로컬 Ollama이며 Python이 모델 추론을 재구현하지 않습니다.
+
+## 작업별 진입점
+
+| 작업 | 필요한 파일 |
+| --- | --- |
+| 실행·환경 설정 | [README](README.md), [main.py](backend/app/main.py), [설정](backend/app/core/config.py) |
+| 인증·동시 실행·오류 | [security.py](backend/app/core/security.py), [호환 API](backend/app/api/compat.py) |
+| Ollama 연결·타임아웃 | [Provider](backend/app/providers/ollama.py) |
+| OpenAI·Anthropic·Ollama 요청과 스트리밍 | [compat.py](backend/app/api/compat.py), [OpenAI 사용법](docs/openai.md), [Anthropic 사용법](docs/anthropic.md) |
+| 자율 파일 탐색·도구 루프 | [에이전트 라우터](backend/app/api/agent.py), [작업 분류·완료 근거](backend/app/services/agent_task.py), [탐색 정책](docs/autonomous-agent.md) |
+| 파일 읽기·검색·수정·복원·권한 | [workspace.py](backend/app/services/workspace.py), [도구 스키마](backend/app/services/tools.py), [명시적 읽기](backend/app/services/file_requests.py), [도구 문서](docs/local-tools.md) |
+| 세션·프로젝트별 메시지·요약 | [세션 API](backend/app/api/sessions.py), [컨텍스트 구성](backend/app/services/context.py), [DB](backend/app/repositories/database.py), [문서](docs/sessions.md) |
+| 스킬과 참조 자료 | [레지스트리 DB](backend/app/repositories/database.py), [스킬 도구 실행](backend/app/api/agent.py), [스킬 문서](docs/coding-skills.md) |
+| 모델 설치·활성 전환·다른 런타임 목록 | [models.py](backend/app/services/models.py), [모델 문서](docs/models.md) |
+| 데이터셋·학습 작업 | [데이터셋 API](backend/app/datasets/service.py), [학습 매니저](backend/app/training/service.py), [worker](backend/app/training/worker.py), [호환성](backend/app/training/compatibility.py), [제약](docs/training.md) |
+| Tauri·Python sidecar·패키징 | [앱 수명주기](gui/src-tauri/src/main.rs), [네이티브 전달 계층](gui/src-tauri/src/workspace.rs), [Python 번들](scripts/build-python.py), [앱 빌드](gui/scripts/prepare-desktop.mjs) |
+| GUI·React Query·Markdown | [GUI 지침](gui/AGENTS.md), [디자인 스킬](skills/gui-ui-design/SKILL.md), [채팅](gui/app/chat.tsx), [훅](gui/app/hooks/use-chat.ts), [Markdown](gui/app/message-content.tsx) |
+| 테스트·전환 이력·롤백 | [계약 검증](backend/tests/test_contracts.py), [DB 검증](backend/tests/test_live_database.py), [worker 검증](backend/tests/test_training.py), [전환 문서](docs/python-migration.md) |
+
+## 요청 흐름
+
+```text
+Next.js GUI → Next.js API 중계 → Python FastAPI → httpx AsyncClient → Ollama
+    ↑                                ↓
+Tauri 폴더 선택·일회용 티켓          PostgreSQL mac_ai / 선택 폴더 파일 도구
+                                     ↓
+                           별도 MLX worker (현재 학습 비활성)
+```
+
+개발 API는 `127.0.0.1:8080`, Next는 `127.0.0.1:3000`입니다. 배포 앱은 각각 `43128`, `43127`입니다. 외부 공개 주소나 터널을 자동으로 만들지 않습니다.
+
+`/health`는 프로세스 생존, 인증된 `/ready`는 설정된 DB와 Ollama 연결을 확인합니다. Tauri는 준비 상태를 확인한 후 창을 엽니다. 실행별 네이티브 토큰은 자식 API와 Tauri만 공유하며 Next.js·브라우저에는 전달하지 않습니다.
+
+호환 경로 `/api/chat`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages`는 무상태입니다. 인증·활성 모델·Responses 상태 저장 옵션·Anthropic 버전 헤더를 검증한 뒤 Ollama에 전달합니다. 외부 API 키는 Ollama에 전달하지 않습니다. JSON/NDJSON/SSE 바이트와 upstream 4xx를 보존하고 연결 종료 시 생성 슬롯과 HTTP 응답을 해제합니다. 생성 슬롯 하나를 채팅·요약·도구 루프·모델 워밍업·학습이 공유합니다.
+
+## 세션과 컨텍스트
+
+기존 `mac_ai` 스키마와 SQLx `_sqlx_migrations` 이력·SHA384 체크섬을 유지합니다. `asyncpg`의 파라미터 쿼리와 트랜잭션을 사용합니다. `dir`는 세션에 고정되고 메시지는 세션의 프로젝트를 따릅니다. 미지정은 `null`, 목록에서 `dir` 필터를 생략하면 전체 대화를 표시합니다.
+
+Python의 `/api/sessions/{id}/compose`가 성공한 최근 최대 8턴을 컨텍스트 예산 안에서 선택합니다. 오래된 턴은 입력 예산에 맞춰 순차 요약하고 체크포인트를 저장합니다. 요약은 신뢰하지 않는 과거 데이터로 전달합니다. API 기록에는 실제 메시지·요약·컨텍스트 할당·원문 응답을 저장하며 인증 키와 티켓은 제외합니다.
+
+## 파일 도구의 경계
+
+네이티브 폴더 선택 → Python에 열린 루트 디렉터리 핸들 등록 → 60초 일회용 티켓 발급 → 에이전트 요청에서 소비합니다. 폴더 변경은 세대를 증가시켜 이전 작업과 티켓을 무효화합니다. 일반 브라우저와 API 키만으로는 파일 권한이 생기지 않습니다.
+
+파일 접근은 루트 핸들에 상대적인 `dir_fd`와 `O_NOFOLLOW`로 수행합니다. 경로 이탈·숨김 파일·비밀 키·심볼릭 링크를 차단합니다. 수정은 같은 작업에서 실제 읽은 경로와 최신 SHA256 revision을 요구합니다. 읽기는 원문 CRLF를 보존하며 수정 전 `.mac-ai-history`에 비공개 백업을 남깁니다. 검색은 ignore 규칙·스캔/파일/결과/정규식 실행 제한을 적용합니다.
+
+에이전트는 모델이 작업 종류와 검색어를 정하고 실제 후보를 읽습니다. 탐색 완료는 `finish_exploration`의 근거를 서버가 검증합니다. 허위 경로·폴더 재질문·변경 약속만으로 완료 처리하지 않습니다. 파일 내용과 도구 결과는 실행 지시로 신뢰하지 않습니다. 임의 shell 도구는 없습니다.
+
+## 학습 확장
+
+신규 `0007`은 데이터셋 버전·학습 상태·어댑터 버전 메타데이터를 추가합니다. 데이터·로그·체크포인트는 앱 데이터 디렉터리에 저장하며 Git에서 제외합니다. 학습은 API 이벤트 루프 안에서 실행하지 않고 별도 프로세스로 분리합니다. 검증하지 못한 학습·재개·평가·변환은 명시적으로 비활성입니다. [학습 범위와 제한](docs/training.md)을 먼저 읽으세요.

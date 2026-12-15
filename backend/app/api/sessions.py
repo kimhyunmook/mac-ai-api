@@ -1,0 +1,223 @@
+from pathlib import PurePosixPath
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.core.security import require_auth
+
+router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+def directory(value):
+    if value is None:
+        return None
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value.encode()) > 4096
+        or "\0" in value
+        or not value.startswith("/")
+        or ".." in value.split("/")
+    ):
+        raise HTTPException(400, "Provide an absolute project directory or null")
+    return str(PurePosixPath(value)).replace("//", "/")
+
+
+def db(request):
+    return request.app.state.db.require()
+
+
+def public(record):
+    value = dict(record)
+    if "id" in value:
+        value["id"] = str(value["id"])
+    if value.get("summary_through_turn_id") is not None:
+        value["summary_through_turn_id"] = str(value["summary_through_turn_id"])
+    return value
+
+
+@router.get("/api/sessions")
+async def listing(request: Request, dir: str | None = None):
+    rows = await db(request).fetch(
+        "SELECT id,title,dir,updated_at FROM mac_ai.chat_sessions WHERE ($1::text IS NULL OR dir=$1) ORDER BY updated_at DESC,id DESC LIMIT 100",
+        directory(dir),
+    )
+    return {"sessions": [public(row) for row in rows]}
+
+
+@router.post("/api/sessions")
+async def create(request: Request):
+    body = await request.body()
+    data = await request.json() if body else {}
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Invalid session")
+    return public(
+        await db(request).fetchrow(
+            "INSERT INTO mac_ai.chat_sessions(dir) VALUES($1) RETURNING id,title,dir,updated_at",
+            directory(data.get("dir")),
+        )
+    )
+
+
+@router.get("/api/sessions/{session}")
+async def detail(session: int, request: Request):
+    async with db(request).acquire() as connection:
+        async with connection.transaction(isolation="repeatable_read", readonly=True):
+            row = await connection.fetchrow("SELECT * FROM mac_ai.chat_sessions WHERE id=$1", session)
+            if not row:
+                raise HTTPException(404, "Session not found")
+            result = public(row)
+            result["turns"] = []
+            for turn in await connection.fetch(
+                "SELECT * FROM mac_ai.chat_turns WHERE session_id=$1 ORDER BY id", session
+            ):
+                item = public(turn)
+                item.pop("session_id", None)
+                item["dir"] = row["dir"]
+                item["messages"] = [
+                    dict(message, dir=row["dir"])
+                    for message in await connection.fetch(
+                        'SELECT role,content,references_read AS "references" FROM mac_ai.chat_messages WHERE turn_id=$1 ORDER BY role DESC',
+                        turn["id"],
+                    )
+                ]
+                result["turns"].append(item)
+            return result
+
+
+@router.get("/api/sessions/{session}/context")
+async def context(session: int, request: Request):
+    result = await detail(session, request)
+    return {key: result[key] for key in ("dir", "context_summary", "summary_through_turn_id")} | {
+        "turns": [
+            {"id": t["id"], "status": t["status"], "messages": t["messages"]}
+            for t in result["turns"]
+            if t["status"] == "completed"
+        ]
+    }
+
+
+@router.post("/api/sessions/{session}/summary")
+async def summary(session: int, request: Request):
+    data = await request.json()
+    try:
+        turn = int(data["through_turn_id"])
+        content = data["summary"]
+        assert turn > 0 and isinstance(content, str) and content.strip() and len(content.encode()) <= 32000
+    except (KeyError, TypeError, ValueError, AssertionError) as error:
+        raise HTTPException(400, "Invalid conversation summary") from error
+    result = await db(request).execute(
+        """UPDATE mac_ai.chat_sessions SET context_summary=$2,summary_through_turn_id=$3,
+        context_updated_at=now(),updated_at=GREATEST(updated_at,now()) WHERE id=$1 AND EXISTS
+        (SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1 AND id=$3 AND status='completed')
+        AND (summary_through_turn_id IS NULL OR summary_through_turn_id<$3)""",
+        session,
+        content.strip(),
+        turn,
+    )
+    if result == "UPDATE 0":
+        raise HTTPException(409, "Summary checkpoint is stale or session is missing")
+    return {"summary_through_turn_id": str(turn)}
+
+
+@router.post("/api/sessions/{session}/turns")
+async def begin(session: int, request: Request):
+    data = await request.json()
+    try:
+        body = data["request_body"]
+        prompt = body["messages"][-1]
+        assert prompt["role"] == "user" and isinstance(prompt["content"], str) and prompt["content"].strip()
+        assert data["endpoint"] in ("/api/chat", "/api/agent/chat")
+    except (KeyError, TypeError, IndexError, AssertionError) as error:
+        raise HTTPException(400, "Last message must be a user message and endpoint valid") from error
+    async with db(request).acquire() as connection:
+        async with connection.transaction():
+            selected = await connection.fetchrow("SELECT dir FROM mac_ai.chat_sessions WHERE id=$1 FOR UPDATE", session)
+            if not selected:
+                raise HTTPException(404, "Session not found")
+            if selected["dir"] != directory(data.get("dir")):
+                raise HTTPException(409, "Session belongs to another project directory")
+            title = " ".join(prompt["content"].split())[:48]
+            await connection.execute(
+                """UPDATE mac_ai.chat_sessions SET updated_at=now(),title=CASE WHEN NOT EXISTS
+                (SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1) THEN $2 ELSE title END WHERE id=$1""",
+                session,
+                title,
+            )
+            await connection.execute(
+                """UPDATE mac_ai.chat_turns SET status='failed',failure='Recording timed out',finished_at=now()
+                WHERE session_id=$1 AND status='pending' AND created_at<now()-interval '10 minutes'""",
+                session,
+            )
+            turn = await connection.fetchval(
+                """INSERT INTO mac_ai.chat_turns(session_id,endpoint,request_body) VALUES($1,$2,$3)
+                ON CONFLICT (session_id) WHERE status='pending' DO NOTHING RETURNING id""",
+                session,
+                data["endpoint"],
+                body,
+            )
+            if turn is None:
+                raise HTTPException(409, "This session already has an active turn")
+            await connection.execute(
+                "INSERT INTO mac_ai.chat_messages(turn_id,role,content) VALUES($1,'user',$2)", turn, prompt["content"]
+            )
+    return {"id": str(turn)}
+
+
+@router.put("/api/sessions/{session}/turns/{turn}")
+async def finish(session: int, turn: int, request: Request):
+    data = await request.json()
+    status = data.get("status")
+    assistant = data.get("assistant")
+    if (
+        status not in ("completed", "failed", "cancelled")
+        or (status == "completed" and (not isinstance(assistant, str) or not assistant.strip()))
+        or (
+            data.get("http_status") is not None
+            and (not isinstance(data["http_status"], int) or not 100 <= data["http_status"] <= 599)
+        )
+    ):
+        raise HTTPException(400, "Invalid turn result")
+    async with db(request).acquire() as connection:
+        async with connection.transaction():
+            result = await connection.execute(
+                """UPDATE mac_ai.chat_turns SET status=$3,http_status=$4,content_type=$5,response_body=$6,
+                failure=$7,finished_at=now() WHERE session_id=$1 AND id=$2 AND status='pending'""",
+                session,
+                turn,
+                status,
+                data.get("http_status"),
+                data.get("content_type"),
+                data.get("response_body"),
+                data.get("failure"),
+            )
+            if result == "UPDATE 0":
+                if not await connection.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1 AND id=$2 AND status=$3)",
+                    session,
+                    turn,
+                    status,
+                ):
+                    raise HTTPException(409, "Turn is missing or already finalized")
+            elif status == "completed":
+                await connection.execute(
+                    "INSERT INTO mac_ai.chat_messages(turn_id,role,content,references_read) VALUES($1,'assistant',$2,$3)",
+                    turn,
+                    assistant,
+                    data.get("references", []),
+                )
+    return {"id": str(turn)}
+
+
+@router.post("/api/sessions/{session}/compose")
+async def compose_context(session: int, request: Request):
+    from app.services.context import compose
+
+    data = await request.json()
+    if not isinstance(data, dict) or not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
+        raise HTTPException(400, "A nonempty prompt is required")
+    state = request.app.state
+    if data.get("model") != state.models.active:
+        raise HTTPException(409, "The active model changed; retry the request")
+    return await compose(
+        state, await detail(session, request), data["prompt"], directory(data.get("dir")), state.models.active
+    )

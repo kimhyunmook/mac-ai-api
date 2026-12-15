@@ -1,0 +1,187 @@
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.api import agent, compat, sessions
+from app.core.config import Settings
+from app.core.security import GenerationGate, authorize
+from app.datasets.service import router as dataset_router
+from app.providers.ollama import Ollama
+from app.repositories.database import Database
+from app.services.models import Models
+from app.services.models import router as model_router
+from app.services.workspace import Workspace
+from app.training.service import Training
+from app.training.service import router as training_router
+
+
+class RequestBoundary:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope["headers"])
+        origin = headers.get(b"origin", b"").decode("latin1")
+        if origin and origin not in {
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://127.0.0.1:43127",
+            "tauri://localhost",
+            "http://tauri.localhost",
+        }:
+            return await JSONResponse({"error": "Origin is not allowed"}, 403)(scope, receive, send)
+        maximum = 4 * 1024 * 1024 if scope["path"].startswith(("/api/sessions", "/api/datasets")) else 1024 * 1024
+        if scope["path"] == "/chat":
+            maximum = 16 * 1024
+        data = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            data.extend(message.get("body", b""))
+            if len(data) > maximum:
+                return await JSONResponse(compat.error_body(scope["path"], 413, "Request body exceeds limit"), 413)(
+                    scope, receive, send
+                )
+            if not message.get("more_body", False):
+                break
+        consumed = False
+
+        async def bounded_receive():
+            nonlocal consumed
+            if not consumed:
+                consumed = True
+                return {"type": "http.request", "body": bytes(data), "more_body": False}
+            return await receive()
+
+        return await self.app(scope, bounded_receive, send)
+
+
+def create_app(settings=None, transport=None):
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        state = app.state
+        state.settings = settings
+        state.gate = GenerationGate()
+        state.db = Database()
+        state.ollama = Ollama(settings, transport)
+        state.models = Models(settings)
+        state.workspace = Workspace(settings.desktop_workspace_token)
+        state.training = Training(state)
+        parent_watch = None
+        if settings.desktop_parent_pid:
+            import os
+            import signal
+
+            async def watch_parent():
+                while True:
+                    await asyncio.sleep(1)
+                    if os.getppid() != settings.desktop_parent_pid:
+                        os.kill(os.getpid(), signal.SIGTERM)
+                        return
+
+            parent_watch = asyncio.create_task(watch_parent())
+        try:
+            if settings.database_url:
+                await state.db.connect(settings.database_url)
+            await state.models.load(state.db)
+            await state.training.recover()
+            yield
+        finally:
+            if parent_watch:
+                parent_watch.cancel()
+                await asyncio.gather(parent_watch, return_exceptions=True)
+            await state.training.close()
+            if state.models.background:
+                state.models.background.cancel()
+                await asyncio.gather(state.models.background, return_exceptions=True)
+            state.workspace.close()
+            await state.ollama.close()
+            await state.db.close()
+
+    app = FastAPI(title="Mac AI Python API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(RequestBoundary)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, error):
+        return JSONResponse(
+            compat.error_body(request.url.path, error.status_code, str(error.detail)),
+            error.status_code,
+            headers=error.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, error):
+        return JSONResponse(compat.error_body(request.url.path, 422, "Invalid request fields"), 422)
+
+    @app.exception_handler(json.JSONDecodeError)
+    async def invalid_json(request, error):
+        return JSONResponse(compat.error_body(request.url.path, 400, "Invalid JSON request"), 400)
+
+    @app.exception_handler(Exception)
+    async def unexpected(request, error):
+        logging.getLogger("mac_ai").error("Request failed: %s", type(error).__name__)
+        return JSONResponse(compat.error_body(request.url.path, 500, "Internal server error"), 500)
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready(request: Request):
+        authorize(request)
+        if settings.database_url:
+            await app.state.db.require().fetchval("SELECT 1")
+        await app.state.ollama.json("/api/version")
+        return {"status": "ready", "backend": "python", "database": app.state.db.pool is not None}
+
+    for router in (compat.router, sessions.router, agent.router, model_router, dataset_router, training_router):
+        app.include_router(router)
+    return app
+
+
+def run():
+    import sys
+
+    if len(sys.argv) > 2 and sys.argv[1] == "--training-worker":
+        from app.training.worker import main
+
+        raise SystemExit(main(sys.argv[2]))
+    import uvicorn
+
+    settings = Settings()
+    import os
+    from contextlib import ExitStack
+    from pathlib import Path
+
+    with ExitStack() as cleanup:
+        if not getattr(sys, "frozen", False):
+            folder = Path(__file__).resolve().parents[1] / ".run"
+            folder.mkdir(mode=0o700, exist_ok=True)
+            marker = folder / f"api-{os.getpid()}.json"
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            cleanup.callback(marker.unlink, missing_ok=True)
+            cleanup.callback(os.close, fd)
+            os.write(fd, json.dumps({"pid": os.getpid(), "backend": "python"}).encode())
+        uvicorn.run(
+            create_app(settings),
+            host="127.0.0.1",
+            port=settings.ai_api_port,
+            access_log=False,
+            log_level="info",
+            timeout_graceful_shutdown=12,
+        )
+
+
+if __name__ == "__main__":
+    run()

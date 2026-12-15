@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mac AI",
+  "version": "0.1.0",
+  "identifier": "local.mac-ai.desktop",
+  "build": {
+    "beforeDevCommand": "node scripts/dev-desktop.mjs",
+    "devUrl": "http://127.0.0.1:3000",
+    "beforeBuildCommand": "node scripts/prepare-desktop.mjs",
+    "frontendDist": "../desktop-shell"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mac AI",
+        "width": 1200,
+        "height": 820,
+        "minWidth": 720,
+        "minHeight": 540,
+        "create": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        "desktop"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "resources": {
+      "resources/": "runtime/"
+    },
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}
