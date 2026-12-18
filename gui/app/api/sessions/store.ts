@@ -8,7 +8,7 @@ export async function sessionBackend(path: string, init?: RequestInit) {
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(8000),
+    signal: init?.signal ?? AbortSignal.timeout(8000),
   });
 }
 

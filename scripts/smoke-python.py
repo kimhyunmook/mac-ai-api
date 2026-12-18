@@ -37,6 +37,7 @@ async def main():
                 else:raise RuntimeError('Backend readiness timed out')
                 active=(await client.get('/v1/models')).json()['data'][0]['id']
                 payload={'model':active,'messages':[{'role':'user','content':'한국어로 짧게 인사해.'}],'stream':False,'think':False,'options':{'num_ctx':4096,'num_predict':32}}
+                if os.environ.get('MAC_AI_CPU_TEST')=='1':payload['options']['num_gpu']=0
                 response=await client.post('/api/chat',json=payload)
                 assert response.status_code==200,response.text
                 assert response.json()['message']['content'].strip(),response.text

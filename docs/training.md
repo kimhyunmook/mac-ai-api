@@ -23,7 +23,9 @@
 | `POST /api/training/jobs/{id}/resume`, `/evaluate`, `/export` | 미검증 기능임을 명시하고 409 반환 |
 | `GET /api/trained-models` | 성공한 실제 어댑터의 버전·해시; 활성 모델 자동 교체 없음 |
 
-GUI에 학습 대시보드는 추가하지 않았습니다. 기존 채팅 테스트 GUI는 그대로 유지하며 신규 API를 향후 React Query 훅에서 연결할 수 있습니다. 상태나 loss를 가짜 값으로 표시하지 않습니다.
+## GUI
+
+채팅 화면 또는 DB 대시보드의 **모델 학습**에서 `/training`을 엽니다. 학습 환경과 실행 제한, 데이터셋 가져오기 및 버전 선택, 최신 버전 검증과 MLX 토크나이저 검사를 사용할 수 있습니다. 서버가 실행을 허용할 때 사용자 확인을 받아 작업을 시작합니다. 활성 작업은 상태와 로그를 갱신하며 취소를 요청할 수 있습니다. 저장된 어댑터와 서버가 측정한 반복 횟수·loss도 조회할 수 있습니다.
 
 ## 데이터셋 형식
 
@@ -65,3 +67,9 @@ worker는 별도의 신뢰된 MLX 환경(`AI_TRAINING_PYTHON`)과 로컬 체크�
 - [원본 모델 config](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/config.json)
 
 이 링크의 존재나 Python 서버 전환을 실제 모델 학습·호환성 검증 완료로 해석하지 않습니다.
+
+## 모델 가중치 없이 학습 데이터 사전 검사
+
+`POST /api/datasets/{id}/versions/{version}/mlx-preflight`에 기존 Bearer 키와 `{"max_seq_length":1024}`을 보냅니다. `AI_TRAINING_PYTHON`과 `AI_TRAINING_MODEL_DIR`에 설정한 로컬 설치를 사용합니다. 저장된 데이터셋 버전의 해시를 검증한 뒤 임시 사본에서 MLX-LM의 실제 `ChatDataset` 처리기로 세 분리를 검사합니다. 분리별 행 수, 최대 토큰 수, 최소 학습 대상 토큰 수를 반환합니다. 시퀀스가 너무 길거나 마스킹 후 학습할 토큰이 없는 행은 분리명과 행 번호를 알려줍니다.
+
+학습 작업 설정에 `mask_prompt: true`를 적용했습니다. 대화 데이터에서는 마지막 assistant 메시지가 학습 대상입니다. 이전 메시지는 답변을 만들기 위한 컨텍스트로 사용됩니다. 사전 검사를 통과해도 GPU 메모리·가중치·어댑터 호환성에 대한 실제 학습 검증은 별도입니다. [MLX-LM 공식 프롬프트 마스킹 문서](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md#prompt-masking)

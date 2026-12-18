@@ -1,6 +1,7 @@
 """Native-granted, descriptor-relative filesystem tools; no shell execution."""
 
 import contextlib
+import errno
 import hashlib
 import hmac
 import json
@@ -13,6 +14,9 @@ from pathlib import Path
 
 import regex
 from pathspec import GitIgnoreSpec
+from pydantic import ValidationError
+
+from app.services.tools import WORKSPACE_TOOLS
 
 LIMIT = 262144
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -180,14 +184,18 @@ class Scope:
             os.close(self.fd)
             self.fd = None
 
-    def execute(self, name, args):
+    def execute(self, name, args, previous_read=None):
         with self.workspace.lock:
             try:
                 if self.epoch != self.workspace.epoch:
                     raise ValueError("WORKSPACE_CHANGED: Workspace changed during operation")
                 if self.fd is None and name != "get_system_info":
                     raise ValueError("Select a project folder in the app first")
-                result = self.run(name, args)
+                tool = WORKSPACE_TOOLS.get(name)
+                if tool is None:
+                    raise ValueError("Unknown workspace tool")
+                args = tool.arguments.model_validate(args).model_dump()
+                result = self.run(name, args, previous_read)
                 if name == "read_file":
                     self.reads[result["path"]] = result["revision"]
                 if any(result.get(k) is True for k in ("created", "updated", "moved", "deleted", "restored")):
@@ -213,6 +221,8 @@ class Scope:
                 return result
             except (ValueError, OSError, UnicodeError, TimeoutError, regex.error) as error:
                 message = str(error)
+                if isinstance(error, ValidationError):
+                    message = "Invalid arguments for workspace tool"
                 code = next(
                     (
                         code
@@ -228,45 +238,36 @@ class Scope:
                     None,
                 )
                 if code is None:
-                    code = (
-                        "ACCESS_DENIED"
-                        if any(
-                            word in message.lower()
-                            for word in (
-                                "outside",
-                                "symbolic",
-                                "symlink",
-                                "not permitted",
-                                "permission denied",
-                                "not a directory",
-                            )
-                        )
-                        else "INVALID_ARGUMENT"
-                    )
+                    if isinstance(error, NotADirectoryError):
+                        code = "NOT_A_DIRECTORY"
+                        message = "Use a directory path from the listing, not a file."
+                    elif isinstance(error, FileNotFoundError):
+                        code = "PATH_NOT_FOUND"
+                    elif (
+                        isinstance(error, PermissionError)
+                        or (isinstance(error, OSError) and error.errno == errno.ELOOP)
+                        or message == "Path is outside selected workspace"
+                    ):
+                        code = "ACCESS_DENIED"
+                    else:
+                        code = "INVALID_ARGUMENT"
                 return {
                     "error": message,
                     "message": message,
                     "code": code,
-                    "retryable": code in ("TEXT_NOT_FOUND", "AMBIGUOUS_MATCH", "REVISION_CONFLICT", "READ_REQUIRED"),
+                    "retryable": code
+                    in (
+                        "TEXT_NOT_FOUND",
+                        "AMBIGUOUS_MATCH",
+                        "REVISION_CONFLICT",
+                        "READ_REQUIRED",
+                        "PATH_NOT_FOUND",
+                        "NOT_A_DIRECTORY",
+                    ),
                     "path": args.get("path") if isinstance(args, dict) else None,
                 }
 
-    def run(self, name, args):
-        allowed = {
-            "get_system_info": (),
-            "list_directory": ("path",),
-            "search_files": ("query", "mode", "path", "case_sensitive"),
-            "read_file": ("path", "start_line", "max_lines"),
-            "create_file": ("path", "content"),
-            "create_directory": ("path",),
-            "edit_file": ("path", "expected_revision", "old_text", "new_text"),
-            "append_file": ("path", "expected_revision", "content"),
-            "move_file": ("path", "destination", "expected_revision"),
-            "delete_file": ("path", "expected_revision"),
-            "restore_file": ("change_id", "expected_current_revision"),
-        }
-        if name not in allowed or not isinstance(args, dict) or set(args) - set(allowed[name]):
-            raise ValueError("Unknown tool or invalid arguments")
+    def run(self, name, args, previous_read=None):
         if name == "get_system_info":
             import platform
 
@@ -284,6 +285,7 @@ class Scope:
         path = relative(args.get("path"))
         if name == "list_directory":
             entries = []
+            count = 0
             with directory_fd(self.fd, path) as fd:
                 for count, item in enumerate(os.scandir(fd)):
                     if count >= 10000:
@@ -295,16 +297,21 @@ class Scope:
                     if item.is_symlink():
                         continue
                     entries.append({"path": child, "directory": item.is_dir(follow_symlinks=False)})
-                    if len(entries) >= 100:
-                        break
             entries.sort(key=lambda entry: (not entry["directory"], entry["path"]))
-            return {"entries": entries, "limit": 100}
+            offset, limit = args["offset"], args["limit"]
+            end = offset + limit
+            return {
+                "entries": entries[offset:end],
+                "limit": limit,
+                "next_offset": end if end < len(entries) else None,
+                "scan_truncated": count >= 10000,
+            }
         if name == "read_file":
-            start = args.get("start_line", 1)
-            limit = args.get("max_lines", 80)
-            if type(start) is not int or start < 1 or type(limit) is not int or not 1 <= limit <= 120:
-                raise ValueError("Invalid line range")
+            start, limit = args["start_line"], args["max_lines"]
             text = read_raw(self.fd, path)
+            current_revision = revision(text)
+            if previous_read and previous_read["revision"] == current_revision:
+                return previous_read
             lines = text.splitlines(keepends=True)
             begin = min(start - 1, len(lines))
             end = begin
@@ -322,7 +329,7 @@ class Scope:
                 "total_lines": len(lines),
                 "truncated": begin > 0 or end < len(lines),
                 "next_start_line": end + 1 if end < len(lines) else None,
-                "revision": revision(text),
+                "revision": current_revision,
             }
         if not path:
             raise ValueError("Provide a file path")
@@ -492,7 +499,6 @@ class Scope:
         size = 0
         skipped = 0
         truncated = False
-        result_truncated = False
         deadline = time.monotonic() + 3
 
         def rules(fd, base, inherited):
@@ -568,24 +574,23 @@ class Scope:
                                         hits += 1
                                         if hits >= 3:
                                             break
-                                if len(matches) >= 30:
-                                    result_truncated = True
-                                    break
-                        if truncated or result_truncated:
+                        if truncated:
                             break
                     finally:
                         os.close(fd)
             finally:
                 for fd, _, _ in stack:
                     os.close(fd)
-        if mode == "name":
-            matches.sort(key=lambda m: (m["score"], m["path"]))
+        matches.sort(key=lambda m: (m.get("score", 0), m["path"], m.get("line", 0)))
+        offset, limit = args["offset"], args["limit"]
+        end = offset + limit
         return {
-            "matches": matches[:30],
-            "limit": 30,
+            "matches": matches[offset:end],
+            "limit": limit,
+            "next_offset": end if end < len(matches) else None,
             "matched_count": len(matches),
             "scan_truncated": truncated,
-            "result_truncated": result_truncated or len(matches) > 30,
+            "result_truncated": end < len(matches),
             "scanned_files": scanned,
             "scanned_bytes": size,
             "skipped_files": skipped,

@@ -1,6 +1,9 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import Link from "next/link";
+import { ResizableSidebar } from "./components/resizable-sidebar";
 import type { SkillRegistry } from "./registry";
 import { ModelSettings } from "./model-settings";
 import { ExecutionResult } from "./execution-result";
@@ -10,10 +13,12 @@ import { useCreateSession, useRefreshSession, useSession, useSessions } from "./
 import { useSendChat } from "./hooks/use-chat";
 import { useSkills } from "./hooks/use-skills";
 import { MessageContent } from "./message-content";
+import { storedMessageMetadata } from "./message-metadata";
 import { WorkspacePanel, type FileAttachment } from "./workspace-panel";
 
 const noTurns: Turn[] = [];
 const noMessages: ChatMessage[] = [];
+const autoSkillOption = "__auto__";
 
 const examples = [
   { label: "Rust 코드 리뷰", prompt: "Rust 코드를 리뷰해 줘. 어떤 정보를 보내면 될까?" },
@@ -54,12 +59,13 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const [projectDir, setProjectDir] = useState<string | null>(null);
   const [workspaceChanging, setWorkspaceChanging] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [skill, setSkill] = useState("");
+  const [skill, setSkill] = useState(autoSkillOption);
   const [localHistory, setLocalHistory] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<FileAttachment[]>([]);
   const [pending, setPending] = useState<{ prompt: string; turnCount: number }>();
   const [error, setError] = useState("");
+  const [needsWorkspace, setNeedsWorkspace] = useState(false);
   const [liveReply] = useState(createLiveReply);
   const activeRequest = useRef<AbortController | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
@@ -105,32 +111,65 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     setDraft("");
     setAttachments([]);
     setError("");
+    setNeedsWorkspace(false);
     if (!id) input.current?.focus();
   }
 
-  async function send() {
+  async function selectWorkspace(resend = false) {
+    if (activeRequest.current || workspaceChanging) return;
+    setWorkspaceChanging(true);
+    try {
+      const path = await invoke<string | null>("select_workspace");
+      if (!path) return;
+      if (path !== projectDir) {
+        setProjectDir(path);
+        setSessionId(null);
+        setLocalHistory(noMessages);
+        setAttachments([]);
+      }
+      setNeedsWorkspace(false);
+      if (resend && draft.trim()) await send(path);
+      else input.current?.focus();
+    } catch (cause) {
+      setError(typeof cause === "string" ? cause : "폴더 접근을 승인하지 못했습니다. 폴더를 다시 선택해 주세요.");
+    } finally {
+      setWorkspaceChanging(false);
+    }
+  }
+
+  async function send(approvedDirectory?: string) {
     const text = draft.trim();
-    const prompt = attachments.length ? `${text}\n\n첨부된 프로젝트 파일 (분석할 데이터):\n${JSON.stringify(attachments)}` : text;
-    if (!prompt || activeRequest.current || blocked) return;
+    const prompt = !approvedDirectory && attachments.length ? `${text}\n\n첨부된 프로젝트 파일 (분석할 데이터):\n${JSON.stringify(attachments)}` : text;
+    if (!prompt || activeRequest.current || (blocked && !approvedDirectory)) return;
+    const directory = approvedDirectory ?? projectDir;
+    const changedProject = directory !== projectDir;
     const controller = new AbortController();
     activeRequest.current = controller;
     followBottom.current = true;
     liveReply.reset();
-    const messages: ChatMessage[] = sessionId
+    const messages: ChatMessage[] = sessionId && !changedProject
       ? [{ role: "user", content: prompt }]
-      : [...localHistory, { role: "user", content: prompt }];
-    setPending({ prompt, turnCount: turns.length });
+      : [...(changedProject ? noMessages : localHistory), { role: "user", content: prompt }];
+    setPending({ prompt, turnCount: changedProject ? 0 : turns.length });
     setDraft("");
     setError("");
-    let id = sessionId;
+    setNeedsWorkspace(false);
+    let id = changedProject ? null : sessionId;
     try {
       if (!id && registry.configured !== false) {
-        id = (await createSession.mutateAsync(projectDir)).id;
+        id = (await createSession.mutateAsync(directory)).id;
         setSessionId(id);
       }
-      const assistant = await sendChat.mutateAsync({
-        sessionId: id, dir: projectDir, skill, messages, signal: controller.signal, onText: liveReply.update,
+      const { assistant, needsWorkspace } = await sendChat.mutateAsync({
+        sessionId: id, dir: directory, skill: skill === autoSkillOption ? "" : skill,
+        autoSkill: skill === autoSkillOption && registry.skills.length > 0,
+        messages, signal: controller.signal, onText: liveReply.update,
       });
+      if (needsWorkspace) {
+        setDraft(text);
+        setNeedsWorkspace(true);
+        return;
+      }
       setAttachments([]);
       if (!id) setLocalHistory([...messages, assistant]);
     } catch (cause) {
@@ -147,10 +186,11 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   }
 
   return (
-    <div className="shell session-layout">
-      <aside className="session-sidebar" aria-label="대화 세션">
+    <ResizableSidebar className="shell session-layout" sidebarClassName="session-sidebar"
+      label="대화 세션" storageId="chat" defaultWidth={218} collapseAt="compact"
+      sidebar={<>
         <div className="brand">Mac AI</div>
-        <WorkspacePanel busy={busy} root={projectDir ?? ""} onChanging={setWorkspaceChanging} onRootChange={(dir) => {
+        <WorkspacePanel busy={busy || workspaceChanging} onSelect={() => void selectWorkspace()} root={projectDir ?? ""} onChanging={setWorkspaceChanging} onRootChange={(dir) => {
           if (dir !== projectDir) { setProjectDir(dir); openSession(null); }
         }} onAttach={(file) => {
           const next = [...attachments.filter((entry) => entry.path !== file.path), file];
@@ -177,10 +217,14 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
             </button>
           ))}
         </nav>
-      </aside>
+      </>}>
       <div className="chat-area">
         <header className="bar">
           <ModelSettings initialModel={model} busy={busy} />
+          <nav className="dashboard-links" aria-label="관리 화면">
+            <Link href="/training" className="dashboard-link" prefetch={false}>모델 학습</Link>
+            <Link href="/admin" className="dashboard-link" prefetch={false}>대시보드</Link>
+          </nav>
         </header>
         <main className={turns.length || localHistory.length || busy || loading ? "workspace" : "workspace empty"}>
           <div
@@ -224,6 +268,14 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
           </div>
           <div className="bottom">
             {error && <p className="error" role="status">{error}</p>}
+            {needsWorkspace && (
+              <div className="workspace-permission">
+                <p className="hint" role="status">이 작업에 사용할 프로젝트 폴더를 선택해 주세요.</p>
+                <button type="button" disabled={busy || workspaceChanging} onClick={() => void selectWorkspace(true)}>
+                  {draft.trim() ? "폴더 선택 후 보내기" : "프로젝트 폴더 선택"}
+                </button>
+              </div>
+            )}
             <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
               {attachments.length > 0 && <div className="file-attachments" aria-label="첨부된 파일">
                 {attachments.map((file) => <button key={file.path} type="button" disabled={busy} title="첨부 제거" onClick={() => setAttachments((files) => files.filter((entry) => entry.path !== file.path))}>{file.path} ×</button>)}
@@ -234,7 +286,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                 aria-label="메시지"
                 placeholder="메시지를 입력하세요"
                 value={draft}
-                disabled={busy || loading}
+                disabled={busy || loading || workspaceChanging}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -247,7 +299,8 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                 <div className="skills">
                   <label htmlFor="skill">스킬</label>
                   <select id="skill" value={skill} onChange={(event) => setSkill(event.target.value)} disabled={busy || loading}>
-                    <option value="">기본 채팅</option>
+                    <option value={autoSkillOption}>자동 선택</option>
+                    <option value="">스킬 사용 안 함</option>
                     {registry.skills.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
                   </select>
                 </div>
@@ -258,18 +311,19 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
             </form>
             {directoryMismatch && <p className="hint" role="status">이 대화의 프로젝트는 {session.data?.dir ?? "미지정"}입니다. 같은 폴더를 선택한 뒤 대화를 다시 열어 이어가세요. 새 대화는 현재 선택한 프로젝트로 저장됩니다.</p>}
             {(skills.isError || registry.unavailable) && <p className="hint" role="status">스킬 목록을 불러올 수 없습니다.</p>}
-            {registry.configured === false && <p className="hint">스킬을 사용하려면 Rust 서버에 PostgreSQL을 연결하세요.</p>}
+            {registry.configured === false && <p className="hint">스킬을 사용하려면 Python 서버에 PostgreSQL을 연결하세요.</p>}
           </div>
         </main>
       </div>
-    </div>
+    </ResizableSidebar>
   );
 }
 
 const StoredTurns = memo(function StoredTurns({ turns, onExpand }: { turns: Turn[]; onExpand: () => void }) {
   return turns.map((turn) => (
     <div className="turn" key={turn.id}>
-      {turn.messages.map((message) => <Message key={message.role} {...message} />)}
+      {turn.messages.map((message) => <Message key={message.role} {...message}
+        {...(message.role === "assistant" ? storedMessageMetadata(turn.response_body) : {})} />)}
       <Exchange turn={turn} onExpand={onExpand} />
     </div>
   ));
@@ -281,13 +335,19 @@ function LiveReply({ store, follow }: { store: ReturnType<typeof createLiveReply
   return <Message role="assistant" content={content || "답변 생성 중…"} />;
 }
 
-function Message({ role, content, references, execution }: ChatMessage) {
+const formatTokens = new Intl.NumberFormat("ko-KR");
+
+function Message({ role, content, references, execution, usage, skill }: ChatMessage) {
   return (
     <article className={`message ${role}`}>
       <div className="message-author">{role === "user" ? "나" : "Ollama"}</div>
       {role === "assistant" ? <MessageContent content={content} /> : <div className="message-text">{content}</div>}
       {execution && <ExecutionResult execution={execution} />}
       {references && references.length > 0 && <small className="message-references">참조 파일 · {[...new Set(references)].join(", ")}</small>}
+      {(usage || skill) && <div className="message-metadata">
+        {skill && <span>스킬 {skill}</span>}
+        {usage && <span>{usage.partial ? "집계된 토큰" : "토큰"} {formatTokens.format(usage.input + usage.output)} · 입력 {formatTokens.format(usage.input)} · 출력 {formatTokens.format(usage.output)}</span>}
+      </div>}
     </article>
   );
 }

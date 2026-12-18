@@ -174,17 +174,7 @@ async def inspect(identifier: str, request: Request):
     )
     if not version:
         raise HTTPException(404, "Dataset not found")
-    folder = dataset_root(state.settings, identifier, version["version"])
-    splits = {}
-    try:
-        for split, item in version["manifest"].items():
-            raw = (folder / f"{split}.jsonl").read_bytes()
-            if hashlib.sha256(raw).hexdigest() != item["sha256"]:
-                raise ValueError("Dataset file digest mismatch")
-            splits[split] = [json.loads(line) for line in raw.decode().splitlines() if line.strip()]
-        prepare({"splits": splits})
-    except (ValueError, OSError) as error:
-        raise HTTPException(422, str(error)) from error
+    load_verified_splits(state.settings, identifier, version)
     return {
         "id": identifier,
         "version": version["version"],
@@ -192,3 +182,17 @@ async def inspect(identifier: str, request: Request):
         "manifest": version["manifest"],
         "token_length_checked": False,
     }
+
+
+def load_verified_splits(settings, identifier, version):
+    folder = dataset_root(settings, identifier, version["version"])
+    splits = {}
+    try:
+        for split, item in version["manifest"].items():
+            raw = (folder / f"{split}.jsonl").read_bytes()
+            if hashlib.sha256(raw).hexdigest() != item["sha256"]:
+                raise ValueError("Dataset file digest mismatch")
+            splits[split] = [json.loads(line) for line in raw.decode().splitlines() if line.strip()]
+        return prepare({"splits": splits})
+    except (ValueError, OSError) as error:
+        raise HTTPException(422, str(error)) from error

@@ -87,7 +87,9 @@ async def detail(session: int, request: Request):
 @router.get("/api/sessions/{session}/context")
 async def context(session: int, request: Request):
     result = await detail(session, request)
-    return {key: result[key] for key in ("dir", "context_summary", "summary_through_turn_id")} | {
+    return {
+        key: result[key] for key in ("dir", "context_summary", "summary_through_turn_id", "session_memory_summary")
+    } | {
         "turns": [
             {"id": t["id"], "status": t["status"], "messages": t["messages"]}
             for t in result["turns"]

@@ -4,7 +4,7 @@ Mac의 Ollama를 Python FastAPI 서버, Next.js 채팅 화면, Tauri 데스크�
 
 ## 준비
 
-Python 3.12 환경은 `uv`로 관리합니다. Node.js/npm, Ollama, PostgreSQL이 필요하며 Tauri 개발·빌드에는 Rust/Cargo와 Xcode Command Line Tools가 필요합니다.
+Python 3.12 환경은 `uv`로 관리합니다. `uv`가 없다면 macOS에서 `brew install uv`로 설치할 수 있습니다. Node.js/npm, Ollama, PostgreSQL이 필요하며 Tauri 개발·빌드에는 Rust/Cargo와 Xcode Command Line Tools가 필요합니다.
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
@@ -97,3 +97,15 @@ cargo check --manifest-path src-tauri/Cargo.toml --locked
 - [운영·외부 연결](docs/operations.md)
 
 현재 GUI·API는 외부에 공개하지 않습니다. 외부 연결 설정은 별도로 적용해야 합니다.
+
+<!-- comment -->
+## AI가 수정한 내용
+<!-- comment -->
+이 문서는 AI 보조를 통해 여러 번 검토되고 수정되었습니다.
+
+
+### 에이전트 도구 실행
+
+프로젝트 탐색은 데스크톱에서 선택한 폴더 안에서 진행됩니다. Ollama 네이티브 도구 호출을 사용하며, 실행 전에 등록된 도구와 Pydantic 인자 스키마를 확인합니다. 모델에 전달하는 목록·검색 결과는 `next_offset`으로, 파일 내용은 `next_start_line`으로 이어서 조회할 수 있습니다. 같은 파일 페이지를 다시 요청하면 현재 revision을 확인한 뒤 이미 전달한 내용을 재사용합니다.
+
+실행 한도는 `AI_TOOL_ROUNDS`(기본 15), `AI_TOOL_CALLS`(32), `AI_AGENT_TIMEOUT_SECONDS`(600), `AI_TOOL_TIMEOUT_SECONDS`(10)으로 조정합니다. 도구 한도에 도달해도 확인된 파일 근거와 변경 내역은 응답에 남습니다. 진행 중인 파일 시스템 작업은 안전한 종료까지 기다리므로 타임아웃 반환이 늦어질 수 있습니다. 터미널과 MCP는 별도 권한·실행 경계가 필요한 확장 단계입니다.

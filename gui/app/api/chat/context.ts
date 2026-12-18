@@ -16,13 +16,23 @@ export function configuredOutputTokens(numCtx: number) {
   return Math.min(output, Math.floor(numCtx / 4));
 }
 
-export async function buildSessionContext(sessionId: string, prompt: string, model: string, dir: string | null) {
+export async function buildSessionContext(
+  sessionId: string, prompt: string, model: string, dir: string | null, signal: AbortSignal,
+) {
+  const configured = Number(process.env.AI_REQUEST_TIMEOUT_SECONDS ?? "600");
+  const timeout = Number.isInteger(configured) && configured >= 30 && configured <= 3600 ? configured : 600;
   const response = await sessionBackend(`/api/sessions/${sessionId}/compose`, {
     method: "POST", body: JSON.stringify({ prompt, model, dir }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout * 1000)]),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as {error?:string} | null;
     throw new ContextError(body?.error || "저장된 대화 이력을 불러오지 못했습니다.", response.status);
   }
-  return await response.json() as {messages: Message[]; summary: string | null; numCtx: number};
+  return await response.json() as {
+    messages: Message[];
+    summary: string | null;
+    sessionMemory: string | null;
+    numCtx: number;
+  };
 }

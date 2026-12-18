@@ -10,12 +10,12 @@ Python 3.12 + FastAPI가 API·AI 도구·세션·모델 관리의 기준입니�
 | 인증·동시 실행·오류 | [security.py](backend/app/core/security.py), [호환 API](backend/app/api/compat.py) |
 | Ollama 연결·타임아웃 | [Provider](backend/app/providers/ollama.py) |
 | OpenAI·Anthropic·Ollama 요청과 스트리밍 | [compat.py](backend/app/api/compat.py), [OpenAI 사용법](docs/openai.md), [Anthropic 사용법](docs/anthropic.md) |
-| 자율 파일 탐색·도구 루프 | [에이전트 라우터](backend/app/api/agent.py), [작업 분류·완료 근거](backend/app/services/agent_task.py), [탐색 정책](docs/autonomous-agent.md) |
+| 자율 파일 탐색·도구 루프 | [에이전트 라우터](backend/app/api/agent.py), [런타임](backend/app/runtime/agent.py), [도구 루프](backend/app/runtime/loop.py), [작업 분류·완료 근거](backend/app/services/agent_task.py), [변경 완료 검토](backend/app/services/agent_review.py), [탐색·모델 평가](docs/autonomous-agent.md) |
 | 파일 읽기·검색·수정·복원·권한 | [workspace.py](backend/app/services/workspace.py), [도구 스키마](backend/app/services/tools.py), [명시적 읽기](backend/app/services/file_requests.py), [도구 문서](docs/local-tools.md) |
 | 세션·프로젝트별 메시지·요약 | [세션 API](backend/app/api/sessions.py), [컨텍스트 구성](backend/app/services/context.py), [DB](backend/app/repositories/database.py), [문서](docs/sessions.md) |
-| 스킬과 참조 자료 | [레지스트리 DB](backend/app/repositories/database.py), [스킬 도구 실행](backend/app/api/agent.py), [스킬 문서](docs/coding-skills.md) |
+| 스킬과 참조 자료 | [스킬 조회](backend/app/repositories/skills.py), [도구 실행](backend/app/runtime/tools.py), [스킬 문서](docs/coding-skills.md) |
 | 모델 설치·활성 전환·다른 런타임 목록 | [models.py](backend/app/services/models.py), [모델 문서](docs/models.md) |
-| 데이터셋·학습 작업 | [데이터셋 API](backend/app/datasets/service.py), [학습 매니저](backend/app/training/service.py), [worker](backend/app/training/worker.py), [호환성](backend/app/training/compatibility.py), [제약](docs/training.md) |
+| 데이터셋·학습 작업 | [데이터셋 API](backend/app/datasets/service.py), [학습 매니저](backend/app/training/service.py), [worker](backend/app/training/worker.py), [MLX 데이터 사전 검사](backend/app/training/preflight.py), [호환성](backend/app/training/compatibility.py), [제약](docs/training.md) |
 | Tauri·Python sidecar·패키징 | [앱 수명주기](gui/src-tauri/src/main.rs), [네이티브 전달 계층](gui/src-tauri/src/workspace.rs), [Python 번들](scripts/build-python.py), [앱 빌드](gui/scripts/prepare-desktop.mjs) |
 | GUI·React Query·Markdown | [GUI 지침](gui/AGENTS.md), [디자인 스킬](skills/gui-ui-design/SKILL.md), [채팅](gui/app/chat.tsx), [훅](gui/app/hooks/use-chat.ts), [Markdown](gui/app/message-content.tsx) |
 | 테스트·전환 이력·롤백 | [계약 검증](backend/tests/test_contracts.py), [DB 검증](backend/tests/test_live_database.py), [worker 검증](backend/tests/test_training.py), [전환 문서](docs/python-migration.md) |
@@ -35,6 +35,12 @@ Tauri 폴더 선택·일회용 티켓          PostgreSQL mac_ai / 선택 폴더
 `/health`는 프로세스 생존, 인증된 `/ready`는 설정된 DB와 Ollama 연결을 확인합니다. Tauri는 준비 상태를 확인한 후 창을 엽니다. 실행별 네이티브 토큰은 자식 API와 Tauri만 공유하며 Next.js·브라우저에는 전달하지 않습니다.
 
 호환 경로 `/api/chat`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages`는 무상태입니다. 인증·활성 모델·Responses 상태 저장 옵션·Anthropic 버전 헤더를 검증한 뒤 Ollama에 전달합니다. 외부 API 키는 Ollama에 전달하지 않습니다. JSON/NDJSON/SSE 바이트와 upstream 4xx를 보존하고 연결 종료 시 생성 슬롯과 HTTP 응답을 해제합니다. 생성 슬롯 하나를 채팅·요약·도구 루프·모델 워밍업·학습이 공유합니다.
+
+## 에이전트 런타임
+
+`/api/agent/chat`의 HTTP 라우터는 인증, 데스크톱 티켓, 연결 취소와 생성 슬롯을 관리합니다. `AgentRuntime`은 명시적 파일 요청을 먼저 처리하고, 필요한 경우 계획을 세워 허용된 도구를 실행합니다. 각 요청의 도구 기록, 참조와 완료 상태는 `RunState`에 보관합니다. 스킬 지침과 참조는 기존 PostgreSQL 레지스트리에서 조회합니다.
+
+[추론 인터페이스](backend/app/providers/inference.py)는 작업 분류, 답변 생성, 변경 검토, 세션 요약 및 기억 갱신에서 공통으로 사용합니다. 현재 구현은 [Ollama 어댑터](backend/app/providers/ollama.py)입니다. 호환 API의 스트리밍과 모델 준비는 Ollama 클라이언트를 직접 사용합니다.
 
 ## 세션과 컨텍스트
 

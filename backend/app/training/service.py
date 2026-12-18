@@ -7,6 +7,7 @@ import signal
 import sys
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import asyncpg
 import psutil
@@ -14,8 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.security import require_auth
-from app.datasets.service import dataset_root, prepare
+from app.datasets.service import load_verified_splits
 from app.training.compatibility import capabilities
+from app.training.preflight import PreflightReport, offline_environment, preflight_command
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 TERMINAL = {"cancelled", "succeeded", "failed", "interrupted"}
@@ -92,14 +94,7 @@ class Training:
             )
             if not row:
                 raise HTTPException(404, "Dataset version not found")
-            folder = dataset_root(state.settings, config.dataset_id, config.dataset_version)
-            splits = {}
-            for split in ("train", "valid", "test"):
-                raw = (folder / f"{split}.jsonl").read_bytes()
-                if hashlib.sha256(raw).hexdigest() != row["manifest"][split]["sha256"]:
-                    raise HTTPException(422, "Dataset file digest mismatch")
-                splits[split] = [json.loads(line) for line in raw.decode().splitlines() if line.strip()]
-            prepare({"splits": splits})
+            splits = load_verified_splits(state.settings, config.dataset_id, row)
             identifier = str(uuid.uuid4())
             jobdir = state.settings.ai_data_dir / "jobs" / identifier
             jobdir.mkdir(parents=True, mode=0o700)
@@ -116,6 +111,7 @@ class Training:
                 "model": model,
                 "data": str(data),
                 "train": True,
+                "mask_prompt": True,
                 "fine_tune_type": "lora",
                 "batch_size": 1,
                 "grad_accumulation_steps": 4,
@@ -376,3 +372,64 @@ async def events(identifier: str, request: Request):
 @router.post("/api/training/jobs/{identifier}/export")
 async def unavailable_job_operation(identifier: str):
     raise HTTPException(409, "Base/adapter evaluation and conversion have not been validated and are disabled")
+
+
+class PreflightRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_seq_length: int = Field(default=1024, ge=128, le=4096)
+
+
+@router.post("/api/datasets/{identifier}/versions/{version}/mlx-preflight")
+async def check_dataset(identifier: str, version: int, config: PreflightRequest, request: Request):
+    state = request.app.state
+    interpreter = state.settings.ai_training_python
+    model = state.settings.ai_training_model_dir
+    if not interpreter or not interpreter.is_file() or not model or not model.is_dir():
+        raise HTTPException(409, "Configure a local MLX Python environment and checkpoint tokenizer first")
+    record = await state.db.require().fetchrow(
+        "SELECT * FROM mac_ai.dataset_versions WHERE dataset_id=$1 AND version=$2", identifier, version
+    )
+    if not record:
+        raise HTTPException(404, "Dataset version not found")
+    splits = await asyncio.to_thread(load_verified_splits, state.settings, identifier, record)
+    with TemporaryDirectory(prefix="mac-ai-mlx-preflight-") as folder:
+        for split, rows in splits.items():
+            write_private(
+                Path(folder) / f"{split}.jsonl", "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+            )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *preflight_command(interpreter.resolve(), model.resolve(), folder, config.max_seq_length),
+                env=offline_environment(),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError as error:
+            raise HTTPException(409, "Could not start the configured MLX Python environment") from error
+        try:
+            output, errors = await asyncio.wait_for(process.communicate(), 60)
+        except (TimeoutError, asyncio.CancelledError) as error:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+            if isinstance(error, TimeoutError):
+                raise HTTPException(504, "MLX tokenizer preflight exceeded 60 seconds") from error
+            raise
+        if process.returncode:
+            lines = errors.decode(errors="replace").splitlines()
+            detail = lines[-1] if lines else ""
+            if re.fullmatch(r"(train|valid|test)(?::\d+ .{1,130}| is empty)", detail):
+                raise HTTPException(422, detail)
+            raise HTTPException(409, "MLX dataset loader or local tokenizer could not be initialized")
+        try:
+            report = PreflightReport.model_validate_json(output.splitlines()[-1])
+        except (ValueError, IndexError) as error:
+            raise HTTPException(502, "MLX preflight returned an invalid report") from error
+    return {
+        "dataset_id": identifier,
+        "version": version,
+        "digest": record["digest"],
+        "max_seq_length": config.max_seq_length,
+        "mask_prompt": True,
+        "splits": report.model_dump(),
+    }

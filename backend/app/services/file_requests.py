@@ -3,6 +3,12 @@ import regex
 PATTERN = regex.compile(
     r"(?i)/?(?:[\p{L}\p{N}_@.-]+/)*[\p{L}\p{N}_@-]+\.(?:markdown|json|toml|yaml|html|java|lock|tsx|jsx|css|sql|txt|cpp|yml|md|ts|js|rs|py|sh|go|c|h)"
 )
+LITERAL_VALUE = (
+    r"""(?:"(?P<double>[^"\r\n]+)"|'(?P<single>[^'\r\n]+)'|`(?P<code>[^`\r\n]+)`|(?P<bare>[\p{L}\p{N}_-]+?))"""
+)
+APPEND_VERB = r"(?:적어|써|추가해|붙여|작성해|작성화) *(?:봐|줘|주세요)?[.!]?"
+READ_CONFIRMATION = " 파일을 실제로 읽었습니다."
+APPEND_CONFIRMATION = " 파일 끝에 요청한 내용을 추가했습니다."
 
 
 def named_file(text):
@@ -11,45 +17,88 @@ def named_file(text):
 
 
 def explicit_read(text):
-    lower = text.lower()
-    if any(
-        word in lower
-        for word in (
-            "수정",
-            "바꿔",
-            "변경",
-            "고쳐",
-            "삭제",
-            "생성",
-            "만들",
-            "이동",
-            "설명",
-            "분석",
-            "요약",
-            "추가",
-            "붙여",
-            "덧붙",
-            "남겨",
-            "edit",
-            "modify",
-            "delete",
-            "create",
-            "explain",
-            "summar",
-            "append",
-            "insert",
-            "write",
-            "rename",
-            "move",
-        )
-    ):
-        return False
+    # Classify the words around the filename, never the “read” in README.
     filename = named_file(text)
-    return (
-        "읽" in text
-        or "read" in lower
-        or (filename is not None and not text.replace(filename, "", 1).strip(" `\"'.,?!\n\t"))
+    if filename:
+        text = regex.sub(r"""[`"']?""" + regex.escape(filename) + r"""[`"']?""", " ", text, count=1)
+    command = " ".join(text.strip().strip("`\"'.,?!").casefold().split())
+    if not command:
+        return filename is not None
+    return bool(
+        regex.fullmatch(
+            r"(?:(?:이 프로젝트(?:의)?|현재 프로젝트(?:의)?) )?(?:파일 ?)?(?:을 ?|를 ?)?"
+            r"(?:(?:다시 |그 파일 |그파일 )?(?:읽어 ?(?:봐|줘|주세요|보세요)?|읽기)|"
+            r"(?:please )?read(?: (?:this|the) file| file| again)?|read me)",
+            command,
+        )
     )
+
+
+def literal_write(text):
+    """Recognize only a whole, unambiguous request with a literal value."""
+    filename = named_file(text)
+    if not filename:
+        return None
+    path = regex.escape(filename)
+    prefix = rf"(?:이 프로젝트(?:의)? +|현재 프로젝트(?:의)? +)?[`]?{path}[`]?"
+    append = regex.fullmatch(
+        rf"{prefix} *(?:파일 *)?(?:맨 끝에|마지막에|끝에|에) +{LITERAL_VALUE} *(?:이?라고 *|[을를] *)?{APPEND_VERB}",
+        text.strip(),
+    )
+    create = regex.fullmatch(
+        rf"{prefix} *(?:파일을? *)?(?:에 +)?{LITERAL_VALUE} *(?:이?라고|내용으로|로|으로) *"
+        r"(?:파일 *)?(?:생성해|만들어) *(?:봐|줘|주세요)?[.!]?",
+        text.strip(),
+    )
+    match = append or create
+    if not match:
+        return None
+    content = next(value for value in match.groupdict().values() if value is not None)
+    return ("append_file" if append else "create_file", filename, content)
+
+
+def follow_up_append(text):
+    """Recognize a request to append a literal to the document already in focus."""
+    prefix = r"(?:(?:그러고|그리고|그다음에|그 다음에) +)?(?:(?:그|이) *(?:파일|문서) *)?(?:맨 끝에|마지막에|끝에) +"
+    match = regex.fullmatch(
+        rf"{prefix}{LITERAL_VALUE} *(?:이?라고 *|[을를] *)?(?:(?:그 |이 )?(?:파일|문서)에 +)?{APPEND_VERB}",
+        text.strip(),
+    )
+    if match:
+        return next(value for value in match.groupdict().values() if value is not None)
+    # A trailing “문서에” or “파일에” delimits a short unquoted phrase.
+    match = regex.fullmatch(
+        rf"{prefix}([\p{{L}}\p{{N}}_-]+(?: +[\p{{L}}\p{{N}}_-]+){{1,7}}?) +(?:문서|파일)에 +{APPEND_VERB}",
+        text.strip(),
+    )
+    return match.group(1) if match else None
+
+
+def previous_file(user_text, answer):
+    """Use the previous application response as a path hint, then read it again before writing."""
+    if explicit_read(user_text):
+        requested = named_file(user_text)
+        header = answer.split("\n\n", 2)
+        if len(header) > 1 and requested:
+            resolved = regex.fullmatch(
+                f"요청한 `{regex.escape(requested)}` 대신 실제 검색된 `([^`\\r\\n]+)`를 읽었습니다\\.", header[0]
+            )
+            if resolved:
+                requested = resolved.group(1)
+                header = header[1:]
+        match = regex.match(r"`([^`\r\n]+)`" + regex.escape(READ_CONFIRMATION), header[0])
+        if (
+            match
+            and requested
+            and requested != match.group(1)
+            and not (requested.startswith("/") and requested.endswith("/" + match.group(1)))
+        ):
+            return None
+    elif literal_write(user_text) or follow_up_append(user_text):
+        match = regex.fullmatch(r"`([^`\r\n]+)`" + regex.escape(APPEND_CONFIRMATION), answer)
+    else:
+        return None
+    return match.group(1) if match else None
 
 
 def read_named(scope, requested, model):
@@ -99,6 +148,4 @@ def read_named(scope, requested, model):
     fence = "`" * max(3, 1 + max((len(m.group()) for m in regex.finditer(r"`+", content)), default=0))
     note = f"요청한 `{requested}` 대신 실제 검색된 `{selected}`를 읽었습니다.\n\n" if selected != requested else ""
     partial = " 아래는 일부이며 다음 줄 범위를 지정해 읽을 수 있습니다." if result["truncated"] else ""
-    return response(
-        f"{note}`{selected}` 파일을 실제로 읽었습니다.{partial}\n\n{fence}text\n{content}\n{fence}", [selected]
-    )
+    return response(f"{note}`{selected}`{READ_CONFIRMATION}{partial}\n\n{fence}text\n{content}\n{fence}", [selected])

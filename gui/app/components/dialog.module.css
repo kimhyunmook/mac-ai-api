@@ -1,0 +1,31 @@
+.dialog {
+  width: min(calc(100% - 28px), 520px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.dialog::backdrop { background: rgb(12 18 30 / 58%); }
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.header h2 { margin: 0; font-size: 1rem; }
+.close { min-width: 34px; min-height: 34px; border: 0; border-radius: 7px; background: transparent; font-size: 1.2rem; }
+.close:hover:not(:disabled) { background: var(--soft); }
+.body { padding: 16px; }
+.body :is(input, select, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

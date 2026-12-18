@@ -88,3 +88,39 @@ while True:time.sleep(.1)
         if process.poll() is None:
             process.kill()
             process.wait()
+
+
+def test_mlx_preflight_uses_masked_loader_and_rejects_oversized_rows(tmp_path, monkeypatch):
+    import types
+
+    from app.training.preflight import PREFLIGHT_SCRIPT
+
+    def tokenizer(*args, **kwargs):
+        assert kwargs == {"local_files_only": True, "trust_remote_code": False}
+        return object()
+
+    class Dataset:
+        def __init__(self, rows, tokenizer, *, mask_prompt):
+            assert mask_prompt
+
+        def process(self, row):
+            return list(range(row["tokens"])), 2
+
+    datasets = types.ModuleType("mlx_lm.tuner.datasets")
+    datasets.ChatDataset = Dataset
+    transformers = types.ModuleType("transformers")
+    transformers.AutoTokenizer = types.SimpleNamespace(from_pretrained=tokenizer)
+    monkeypatch.setitem(sys.modules, "mlx_lm.tuner.datasets", datasets)
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setattr(sys, "argv", ["preflight", str(tmp_path), str(tmp_path), "128"])
+    for split in ("train", "valid", "test"):
+        (tmp_path / f"{split}.jsonl").write_text('{"tokens": 4}\n')
+    namespace = {}
+    exec(PREFLIGHT_SCRIPT, namespace)
+    assert namespace["report"]["train"] == {"rows": 1, "max_tokens": 4, "min_assistant_tokens": 2}
+
+    import pytest
+
+    (tmp_path / "valid.jsonl").write_text('{"tokens": 129}\n')
+    with pytest.raises(SystemExit, match="valid:1 exceeds max sequence length"):
+        exec(PREFLIGHT_SCRIPT, {})

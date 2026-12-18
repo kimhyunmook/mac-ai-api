@@ -17,7 +17,10 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen3.5:4b"
     ai_context_tokens: int = Field(default=65536, ge=2048, le=262144)
     ai_max_output_tokens: int = Field(default=8192, ge=256, le=65536)
-    ai_tool_rounds: int = Field(default=24, ge=1, le=64)
+    ai_tool_rounds: int = Field(default=15, ge=1, le=64)
+    ai_tool_calls: int = Field(default=32, ge=1, le=192)
+    ai_agent_timeout_seconds: int = Field(default=600, ge=1, le=3600)
+    ai_tool_timeout_seconds: int = Field(default=10, ge=1, le=120)
     ai_request_timeout_seconds: int = Field(default=600, ge=30, le=3600)
     ai_model_ram_gb: int = Field(default=16, ge=1)
     desktop_parent_pid: int | None = Field(default=None, ge=1)

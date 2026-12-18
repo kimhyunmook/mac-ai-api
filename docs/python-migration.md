@@ -41,10 +41,10 @@ Python 개발용 인터프리터는 프로젝트 `backend/.python`에 두어 임
 확인한 환경: Apple M5 MacBook Pro / 통합 메모리 16GB / arm64 macOS / 여유 디스크 약 245GiB(작업 시작 시) / Ollama 0.33.2. 기존 모델 목록 `gemma4:e4b`, `qwen3.5:4b`, `qwen3:8b`를 유지했습니다. 시스템 Python은 3.14였으므로 호환성을 위해 별도 3.12 환경을 사용합니다.
 
 - 변경 전: Rust 서버 테스트 23개, GUI typecheck, 포트 관리 Node 테스트 6개 통과.
-- 변경 후: Python 계약·도구·컨텍스트·실제 PG·worker 취소/환경 격리 테스트. 최신 개수는 테스트 실행 결과를 기준으로 합니다.
-- 실제 Ollama: Python 소스와 PyInstaller 번들에서 활성 모델 일반 채팅·NDJSON 스트리밍·네이티브 유사 파일 읽기 통과. 임시 루프백 포트에서 실행하고 종료했습니다.
-- 자율 탐색: 모델 응답 fixture로 폴더 재질문 복구·검색·실제 읽기·허위 완료 거부 검증. 모든 로컬 모델의 장시간 코딩 품질을 보장하는 테스트는 아닙니다.
-- GUI typecheck/build, Tauri cargo check 및 macOS 로컬 번들 빌드 결과는 최종 작업 보고에서 구분합니다.
+- 변경 후: Python 계약·도구·컨텍스트·실제 PG·worker 취소/환경 격리 테스트 14개, Ruff 검사 통과. 포트 관리 Node 테스트 8개 통과(실제 Python/Node 리스너 종료 포함).
+- 실제 Ollama: Python 소스와 최종 PyInstaller 번들에서 활성 모델 일반 채팅·NDJSON 스트리밍·네이티브 유사 파일 읽기 통과. 사용자가 실행한 Ollama로 최종 번들을 재검증했습니다. 별도 임시 루프백 포트의 테스트 API만 종료했으며 사용자 Ollama는 유지합니다. 로컬 ad-hoc 코드 서명 무결성 검사도 통과했습니다.
+- 자율 탐색: 모델 응답 fixture로 폴더 재질문 복구·검색·실제 읽기·허위 완료 거부 검증. 실제 `gemma4:e4b`도 임시 프로젝트에서 입력창 요청에 `list_directory → search_files → read_file → finish_exploration`을 실행해 `composer.tsx`를 찾았습니다. 모든 로컬 모델의 장시간 코딩 품질을 보장하는 테스트는 아닙니다.
+- GUI typecheck/build, Tauri cargo check, macOS 로컬 번들 빌드 통과. 새 앱 UI에서 기존 대화 10개와 저장된 API 기록 표시를 확인했고 종료 후 두 앱 포트가 닫혔습니다.
 - 미실행: 실제 학습·대용량 가중치 다운로드·실제 학습 평가/export·공증·다른 PC 설치. 해당 기능을 성공으로 기록하지 않습니다.
 
 ## 백업과 롤백

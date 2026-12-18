@@ -1,9 +1,11 @@
 import { memo, useMemo, useState } from "react";
 import { CodeBlock, CopyButton } from "./code-block";
 import { ExecutionResult, executionLabel, parseDiscovery, parseExecution, type Execution } from "./execution-result";
+import type { MessageMetadata } from "./message-metadata";
 
 export type Session = { id: string; title: string; dir: string | null; updated_at: string };
-export type StoredMessage = { role: "user" | "assistant"; content: string; references?: string[]; dir?: string | null; execution?: Execution };
+
+export type StoredMessage = { role: "user" | "assistant"; content: string; references?: string[]; dir?: string | null; execution?: Execution } & MessageMetadata;
 export type Turn = {
   id: string;
   status: "pending" | "completed" | "failed" | "cancelled";

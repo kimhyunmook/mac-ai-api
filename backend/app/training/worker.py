@@ -8,25 +8,15 @@ import sys
 import threading
 from pathlib import Path
 
+from app.training.preflight import offline_environment, preflight_command
+
 
 def main(spec_file):
     spec = json.loads(Path(spec_file).read_text())
     parent = os.getppid()
     model = Path(spec["model"])
     interpreter = spec["python"]
-    # Check actual tokenizer lengths without loading model weights or fetching remote resources.
-    check = """import json,sys
-from transformers import AutoTokenizer
-tokenizer=AutoTokenizer.from_pretrained(sys.argv[1],local_files_only=True,trust_remote_code=False)
-for path in __import__('pathlib').Path(sys.argv[2]).glob('*.jsonl'):
- for line in path.open():
-  if len(tokenizer.apply_chat_template(json.loads(line)['messages'],tokenize=True))>int(sys.argv[3]):
-   raise ValueError('A dataset row exceeds max sequence length; refusing silent truncation')
-"""
-    environment = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
-    for name in list(environment):
-        if any(secret in name for secret in ("API_KEY", "TOKEN", "PASSWORD", "DATABASE_URL")):
-            environment.pop(name, None)
+    environment = offline_environment()
     stopping = threading.Event()
     child = None
     guard = threading.Lock()
@@ -48,7 +38,7 @@ for path in __import__('pathlib').Path(sys.argv[2]).glob('*.jsonl'):
 
     threading.Thread(target=monitor, daemon=True).start()
     commands = [
-        [interpreter, "-c", check, str(model), spec["data"], str(spec["max_seq_length"])],
+        preflight_command(interpreter, model, spec["data"], spec["max_seq_length"]),
         [interpreter, "-m", "mlx_lm.lora", "--config", spec["mlx_config"]],
     ]
     for command in commands:

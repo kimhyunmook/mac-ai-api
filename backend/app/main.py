@@ -3,17 +3,20 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+import httpx
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import agent, compat, sessions
+from app.api import admin, agent, compat, sessions
 from app.core.config import Settings
 from app.core.security import GenerationGate, authorize
 from app.datasets.service import router as dataset_router
-from app.providers.ollama import Ollama
+from app.providers.ollama import Ollama, OllamaInference
 from app.repositories.database import Database
+from app.repositories.skills import Skills
+from app.runtime.agent import AgentRuntime
 from app.services.models import Models
 from app.services.models import router as model_router
 from app.services.workspace import Workspace
@@ -75,6 +78,9 @@ def create_app(settings=None, transport=None):
         state.gate = GenerationGate()
         state.db = Database()
         state.ollama = Ollama(settings, transport)
+        state.inference = OllamaInference(state.ollama)
+        state.skills = Skills(state.db)
+        state.agent = AgentRuntime(settings, state.inference, state.skills)
         state.models = Models(settings)
         state.workspace = Workspace(settings.desktop_workspace_token)
         state.training = Training(state)
@@ -140,12 +146,24 @@ def create_app(settings=None, transport=None):
     @app.get("/ready")
     async def ready(request: Request):
         authorize(request)
-        if settings.database_url:
-            await app.state.db.require().fetchval("SELECT 1")
-        await app.state.ollama.json("/api/version")
+        try:
+            if settings.database_url:
+                await asyncio.wait_for(app.state.db.require().fetchval("SELECT 1"), 1)
+            response = await app.state.ollama.client.get("/api/version", timeout=1)
+            response.raise_for_status()
+        except (TimeoutError, httpx.HTTPError):
+            raise HTTPException(503, "Backend dependencies are not ready") from None
         return {"status": "ready", "backend": "python", "database": app.state.db.pool is not None}
 
-    for router in (compat.router, sessions.router, agent.router, model_router, dataset_router, training_router):
+    for router in (
+        compat.router,
+        sessions.router,
+        agent.router,
+        admin.router,
+        model_router,
+        dataset_router,
+        training_router,
+    ):
         app.include_router(router)
     return app
 

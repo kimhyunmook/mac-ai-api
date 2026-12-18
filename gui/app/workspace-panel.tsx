@@ -5,7 +5,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type Entry = { path: string; directory: boolean };
 export type FileAttachment = { path: string; content: string };
-export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging }: { onAttach: (file: FileAttachment) => void; busy: boolean; root: string; onRootChange: (path: string | null) => void; onChanging: (changing: boolean) => void }) {
+export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging, onSelect }: { onAttach: (file: FileAttachment) => void; busy: boolean; root: string; onRootChange: (path: string | null) => void; onChanging: (changing: boolean) => void; onSelect: () => void }) {
   const [desktop, setDesktop] = useState(false);
   const [initialError, setInitialError] = useState<string | null>(null);
   const [directory, setDirectory] = useState("");
@@ -24,9 +24,11 @@ export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging 
     return () => { active = false; };
   }, []);
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer); }, [query]);
-  const select = useMutation({ onMutate: () => onChanging(true), onSettled: () => onChanging(false), mutationFn: () => invoke<string | null>("select_workspace"), onSuccess: (path) => {
-    if (path) { onRootChange(path); setDirectory(""); setQuery(""); client.removeQueries({ queryKey: ["workspace"] }); }
-  }});
+  useEffect(() => {
+    setDirectory("");
+    setQuery("");
+    setSearch("");
+  }, [root]);
   const clear = useMutation({ onMutate: () => onChanging(true), onSettled: () => onChanging(false), mutationFn: () => invoke("clear_workspace"), onSuccess: () => {
     onRootChange(null); setDirectory(""); setQuery(""); client.removeQueries({ queryKey: ["workspace"] });
   }});
@@ -36,11 +38,11 @@ export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging 
   });
   const attach = useMutation({ mutationFn: async (path: string) => ({path, content: await invoke<string>("read_workspace_file", {path})}), onSuccess: onAttach });
   if (!desktop) return null;
-  const error = initialError || select.error || clear.error || files.error || attach.error;
+  const error = initialError || clear.error || files.error || attach.error;
   return <section className="workspace-panel" aria-label="프로젝트 파일">
-    <button className="workspace-select" type="button" disabled={busy || select.isPending || clear.isPending} onClick={() => select.mutate()}>{root ? "폴더 변경" : "프로젝트 폴더 선택"}</button>
+    <button className="workspace-select" type="button" disabled={busy || clear.isPending} onClick={onSelect}>{root ? "폴더 변경" : "프로젝트 폴더 선택"}</button>
     {root && <>
-      <button type="button" disabled={busy || clear.isPending || select.isPending} onClick={() => clear.mutate()}>폴더 연결 해제</button>
+      <button type="button" disabled={busy || clear.isPending} onClick={() => clear.mutate()}>폴더 연결 해제</button>
       <p className="workspace-root" title={root}>{root.split("/").pop()}</p>
       <input aria-label="프로젝트 파일 이름 검색" placeholder="파일 이름 검색" value={query} onChange={(e) => setQuery(e.target.value)} />
       {directory && !search && <button type="button" onClick={() => setDirectory(directory.split("/").slice(0,-1).join("/"))}>← 상위 폴더</button>}
