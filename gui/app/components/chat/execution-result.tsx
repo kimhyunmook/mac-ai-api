@@ -1,6 +1,6 @@
 export const executionLabels = { completed: "파일 작업 완료", partial: "파일 작업 일부 완료", failed: "파일 작업 실패", no_change: "파일 변경 없음", unknown: "작업 결과 미확인" };
 type ExecutionStatus = Exclude<keyof typeof executionLabels, "unknown">;
-export type Execution = { discovery?: Discovery; status: ExecutionStatus; completed: number; failed: number; actions: { path: string; verified: boolean; code?: string }[] };
+export type Execution = { discovery?: Discovery; status: ExecutionStatus; completed: number; failed: number; actions: { path: string; verified: boolean; code?: string; diff?: string; provider?: string; destination?: string }[] };
 
 export function parseExecution(value: unknown): Execution | undefined {
   if (typeof value !== "object" || value === null || !("status" in value) || !("actions" in value) || !("completed" in value) || !("failed" in value)) return undefined;
@@ -10,7 +10,10 @@ export function parseExecution(value: unknown): Execution | undefined {
   for (const action of actions as unknown[]) {
     if (typeof action !== "object" || action === null || !("path" in action) || typeof action.path !== "string") continue;
     validActions.push({ path: action.path, verified: "verified" in action && action.verified === true,
-      code: "code" in action && typeof action.code === "string" ? action.code : undefined });
+      code: "code" in action && typeof action.code === "string" ? action.code : undefined,
+      diff: "diff" in action && typeof action.diff === "string" ? action.diff : undefined,
+      provider: "provider" in action && typeof action.provider === "string" ? action.provider : undefined,
+      destination: "destination" in action && typeof action.destination === "string" ? action.destination : undefined });
   }
   return { status: status as ExecutionStatus, completed: typeof completed === "number" ? completed : 0,
     failed: typeof failed === "number" ? failed : 0, actions: validActions };
@@ -25,7 +28,11 @@ export function ExecutionResult({ execution }: { execution: Execution }) {
       <small>선택 폴더와 검색·읽기 한도 안에서 확인한 결과입니다.</small>
     </div>}
     <p>{executionLabels[execution.status]} · 검증 완료 {execution.completed} · 실패 {execution.failed}</p>
-    {execution.actions.map((action, index) => <p key={`${action.path}-${index}`}><code>{action.path}</code> · {action.verified ? "검증 완료" : "미완료"}{action.code && ` · ${action.code}`}</p>)}
+    {execution.actions.map((action, index) => <div key={`${action.path}-${index}`}>
+      <p><code>{action.path}</code>{action.destination && <> → <code>{action.destination}</code></>}
+        {" · "}{action.verified ? "검증 완료" : "미완료"}{action.provider === "mcp_filesystem" && " · MCP"}{action.code && ` · ${action.code}`}</p>
+      {action.diff && <details><summary>변경 Diff</summary><pre className="mcp-file-diff">{action.diff}</pre></details>}
+    </div>)}
   </div>;
 }
 

@@ -286,7 +286,7 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
                         "같은 파일 변경 요청이 반복해서 실패해 중단했습니다.",
                         interrupted=True,
                     )
-                if code in (
+                if name in MUTATIONS and code in (
                     "TEXT_NOT_FOUND",
                     "AMBIGUOUS_MATCH",
                     "READ_REQUIRED",

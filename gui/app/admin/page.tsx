@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { dashboardQuery, type DashboardQuery } from "./data";
 import { databaseUrl, tableUrl } from "./links";
-import styles from "./dashboard.module.css";
+import styles from "../components/admin/dashboard.module.css";
 
 export const metadata: Metadata = { title: "대시보드 홈 | Mac AI" };
 
@@ -15,6 +15,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <div className={styles.detailContent}>
         <nav aria-label="대시보드 탐색" className={styles.breadcrumb}>
           <Link href="/admin" className={styles.brand} prefetch={false}><span aria-hidden="true">▤</span> Mac AI</Link>
+          <Link href="/admin/mcp" prefetch={false}>MCP 도구</Link>
           <Link href="/" prefetch={false}>← 채팅</Link>
         </nav>
         <header className={styles.header}><h1>대시보드 홈</h1></header>

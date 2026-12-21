@@ -4,6 +4,8 @@ const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 const id = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const jobLog = new RegExp(`^jobs/${id}/logs$`);
 const cancel = new RegExp(`^jobs/${id}/cancel$`);
+const hubRead = /^huggingface\/(?:status|search|dataset|splits|preview|jobs)$/;
+const hubWrite = new RegExp(`^huggingface/jobs(?:/${id}/(?:cancel|retry))?$`);
 const datasetAction = new RegExp(`^datasets/${id}/(?:versions|validate|versions/[1-9][0-9]{0,9}/mlx-preflight)$`);
 const readRoutes: Record<string, string> = {
   capabilities: "/api/training/capabilities",
@@ -24,7 +26,8 @@ async function forward(request: Request, context: Context) {
 
   const path = (await context.params).path.join("/");
   const read = request.method === "GET";
-  const target = read
+  const hub = read ? hubRead.test(path) : hubWrite.test(path);
+  const target = hub ? "/api/" + path + (read ? new URL(request.url).search : "") : read
     ? (Object.hasOwn(readRoutes, path) ? readRoutes[path] : jobLog.test(path) ? "/api/training/" + path : null)
     : path === "jobs" || cancel.test(path) ? "/api/training/" + path
     : path === "datasets" || datasetAction.test(path) ? "/api/" + path : null;
@@ -46,7 +49,7 @@ async function forward(request: Request, context: Context) {
   }
 
   try {
-    const timeout = path.endsWith("/mlx-preflight") ? 70_000 : path === "capabilities" ? 15_000 : 12_000;
+    const timeout = hub ? 55_000 : path.endsWith("/mlx-preflight") ? 70_000 : path === "capabilities" ? 15_000 : 12_000;
     const response = await sessionBackend(target, {
       method: request.method,
       body,

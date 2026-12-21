@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Dialog } from "../components/dialog";
-import { datasetPayload, trainingPost, type Dataset } from "./data";
+import { Dialog } from "../dialog";
+import { datasetPayload, trainingPost, type Dataset } from "../../training/data";
 import styles from "./training.module.css";
 
 type Mode = "new" | "version";

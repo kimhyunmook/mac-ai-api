@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { TableData } from "./data";
-import { recordUrl } from "./links";
+import type { TableData } from "../../admin/data";
+import { recordUrl } from "../../admin/links";
 import styles from "./dashboard.module.css";
 
 function Cell({ value }: { value: string | null }) {

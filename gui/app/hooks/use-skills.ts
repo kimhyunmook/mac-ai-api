@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { SkillRegistry } from "../registry";
+import type { SkillRegistry } from "../lib/registry";
 import { json } from "./api";
 
 export function useSkills(initial: SkillRegistry) {

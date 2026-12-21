@@ -67,21 +67,41 @@ async def detail(session: int, request: Request):
                 raise HTTPException(404, "Session not found")
             result = public(row)
             result["turns"] = []
+            turns = {}
             for turn in await connection.fetch(
                 "SELECT * FROM mac_ai.chat_turns WHERE session_id=$1 ORDER BY id", session
             ):
                 item = public(turn)
                 item.pop("session_id", None)
                 item["dir"] = row["dir"]
-                item["messages"] = [
-                    dict(message, dir=row["dir"])
-                    for message in await connection.fetch(
-                        'SELECT role,content,references_read AS "references" FROM mac_ai.chat_messages WHERE turn_id=$1 ORDER BY role DESC',
-                        turn["id"],
-                    )
-                ]
+                item["messages"] = []
+                turns[turn["id"]] = item
                 result["turns"].append(item)
+            for message in await connection.fetch(
+                """SELECT m.turn_id,m.role,m.content,m.references_read AS "references"
+                FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id
+                WHERE t.session_id=$1 ORDER BY m.turn_id,m.role DESC""",
+                session,
+            ):
+                value = dict(message, dir=row["dir"])
+                turns[value.pop("turn_id")]["messages"].append(value)
             return result
+
+
+@router.delete("/api/sessions/{session}")
+async def delete_session(session: int, request: Request):
+    async with db(request).acquire() as connection:
+        async with connection.transaction():
+            exists = await connection.fetchval("SELECT id FROM mac_ai.chat_sessions WHERE id=$1 FOR UPDATE", session)
+            if exists is None:
+                raise HTTPException(404, "Session not found")
+            pending = await connection.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1 AND status='pending')", session
+            )
+            if pending:
+                raise HTTPException(409, "This session has an active response and cannot be deleted yet")
+            await connection.execute("DELETE FROM mac_ai.chat_sessions WHERE id=$1", session)
+    return {"id": str(session), "deleted": True}
 
 
 @router.get("/api/sessions/{session}/context")
@@ -172,7 +192,8 @@ async def finish(session: int, turn: int, request: Request):
     assistant = data.get("assistant")
     if (
         status not in ("completed", "failed", "cancelled")
-        or (status == "completed" and (not isinstance(assistant, str) or not assistant.strip()))
+        or (status == "completed" and assistant is None)
+        or (assistant is not None and (not isinstance(assistant, str) or not assistant.strip()))
         or (
             data.get("http_status") is not None
             and (not isinstance(data["http_status"], int) or not 100 <= data["http_status"] <= 599)
@@ -200,7 +221,7 @@ async def finish(session: int, turn: int, request: Request):
                     status,
                 ):
                     raise HTTPException(409, "Turn is missing or already finalized")
-            elif status == "completed":
+            elif status in ("completed", "failed") and assistant is not None:
                 await connection.execute(
                     "INSERT INTO mac_ai.chat_messages(turn_id,role,content,references_read) VALUES($1,'assistant',$2,$3)",
                     turn,
@@ -208,6 +229,43 @@ async def finish(session: int, turn: int, request: Request):
                     data.get("references", []),
                 )
     return {"id": str(turn)}
+
+
+async def composition_history(session, request):
+    """Keep unsummarized pairs plus the last four user turns for memory decisions."""
+    async with db(request).acquire() as connection:
+        async with connection.transaction(isolation="repeatable_read", readonly=True):
+            row = await connection.fetchrow("SELECT * FROM mac_ai.chat_sessions WHERE id=$1", session)
+            if not row:
+                raise HTTPException(404, "Session not found")
+            pairs = await connection.fetch(
+                """WITH selected AS (
+                    SELECT id FROM mac_ai.chat_turns
+                    WHERE session_id=$1 AND status='completed' AND id > $2
+                    UNION ALL
+                    (SELECT id FROM mac_ai.chat_turns
+                     WHERE session_id=$1 AND status='completed' AND id <= $2 ORDER BY id DESC LIMIT 4)
+                )
+                SELECT t.id,u.content AS prompt,a.content AS reply FROM selected t
+                JOIN mac_ai.chat_messages u ON u.turn_id=t.id AND u.role='user'
+                JOIN mac_ai.chat_messages a ON a.turn_id=t.id AND a.role='assistant'
+                ORDER BY t.id""",
+                session,
+                row["summary_through_turn_id"] or 0,
+            )
+    return public(row) | {
+        "turns": [
+            {
+                "id": str(pair["id"]),
+                "status": "completed",
+                "messages": [
+                    {"role": "user", "content": pair["prompt"]},
+                    {"role": "assistant", "content": pair["reply"]},
+                ],
+            }
+            for pair in pairs
+        ]
+    }
 
 
 @router.post("/api/sessions/{session}/compose")
@@ -221,5 +279,5 @@ async def compose_context(session: int, request: Request):
     if data.get("model") != state.models.active:
         raise HTTPException(409, "The active model changed; retry the request")
     return await compose(
-        state, await detail(session, request), data["prompt"], directory(data.get("dir")), state.models.active
+        state, await composition_history(session, request), data["prompt"], directory(data.get("dir")), state.models.active
     )

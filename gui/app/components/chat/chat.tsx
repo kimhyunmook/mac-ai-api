@@ -3,18 +3,19 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Link from "next/link";
-import { ResizableSidebar } from "./components/resizable-sidebar";
-import type { SkillRegistry } from "./registry";
-import { ModelSettings } from "./model-settings";
+import { ResizableSidebar } from "../resizable-sidebar";
+import type { SkillRegistry } from "../../lib/registry";
+import { ModelSettings } from "../models/model-settings";
 import { ExecutionResult } from "./execution-result";
 import { Exchange } from "./sessions";
 import type { StoredMessage as ChatMessage, Turn } from "./sessions";
-import { useCreateSession, useRefreshSession, useSession, useSessions } from "./hooks/use-sessions";
-import { useSendChat } from "./hooks/use-chat";
-import { useSkills } from "./hooks/use-skills";
+import { useCreateSession, useDeleteSession, useRefreshSession, useSession, useSessions } from "../../hooks/use-sessions";
+import { useSendChat } from "../../hooks/use-chat";
+import { useSkills } from "../../hooks/use-skills";
 import { MessageContent } from "./message-content";
-import { storedMessageMetadata } from "./message-metadata";
+import { storedMessageMetadata } from "../../lib/message-metadata";
 import { WorkspacePanel, type FileAttachment } from "./workspace-panel";
+import { Dialog } from "../dialog";
 
 const noTurns: Turn[] = [];
 const noMessages: ChatMessage[] = [];
@@ -59,6 +60,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const [projectDir, setProjectDir] = useState<string | null>(null);
   const [workspaceChanging, setWorkspaceChanging] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [mcpWriteApproved, setMcpWriteApproved] = useState(false);
   const [skill, setSkill] = useState(autoSkillOption);
   const [localHistory, setLocalHistory] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -66,6 +68,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const [pending, setPending] = useState<{ prompt: string; turnCount: number }>();
   const [error, setError] = useState("");
   const [needsWorkspace, setNeedsWorkspace] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [liveReply] = useState(createLiveReply);
   const activeRequest = useRef<AbortController | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
@@ -77,6 +80,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const registry = skills.data ?? initialRegistry;
   const sessions = useSessions(registry.configured !== false, projectDir);
   const session = useSession(sessionId, busy);
+  const deleteSession = useDeleteSession();
   const createSession = useCreateSession();
   const sendChat = useSendChat();
   const refreshSession = useRefreshSession();
@@ -106,6 +110,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
 
   function openSession(id: string | null) {
     followBottom.current = true;
+    setMcpWriteApproved(false);
     setSessionId(id);
     setLocalHistory(noMessages);
     setDraft("");
@@ -113,6 +118,17 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     setError("");
     setNeedsWorkspace(false);
     if (!id) input.current?.focus();
+  }
+
+  async function confirmDeleteSession() {
+    if (!deleteTarget || deleteSession.isPending) return;
+    try {
+      await deleteSession.mutateAsync(deleteTarget.id);
+      if (sessionId === deleteTarget.id) openSession(null);
+      setDeleteTarget(null);
+    } catch {
+      // The mutation error is rendered in the confirmation dialog.
+    }
   }
 
   async function selectWorkspace(resend = false) {
@@ -150,6 +166,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     const messages: ChatMessage[] = sessionId && !changedProject
       ? [{ role: "user", content: prompt }]
       : [...(changedProject ? noMessages : localHistory), { role: "user", content: prompt }];
+    setMcpWriteApproved(false);
     setPending({ prompt, turnCount: changedProject ? 0 : turns.length });
     setDraft("");
     setError("");
@@ -160,9 +177,10 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
         id = (await createSession.mutateAsync(directory)).id;
         setSessionId(id);
       }
-      const { assistant, needsWorkspace } = await sendChat.mutateAsync({
+      const { assistant, needsWorkspace, failure } = await sendChat.mutateAsync({
         sessionId: id, dir: directory, skill: skill === autoSkillOption ? "" : skill,
         autoSkill: skill === autoSkillOption && registry.skills.length > 0,
+        mcpWriteApproved: !!directory && !changedProject && mcpWriteApproved,
         messages, signal: controller.signal, onText: liveReply.update,
       });
       if (needsWorkspace) {
@@ -171,13 +189,18 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
         return;
       }
       setAttachments([]);
-      if (!id) setLocalHistory([...messages, assistant]);
+      if (!id) {
+        if (failure) {
+          setError(failure + " " + assistant.content);
+          setDraft(text);
+        } else setLocalHistory([...messages, assistant]);
+      }
     } catch (cause) {
       setDraft(text);
       setError(controller.signal.aborted ? "생성을 중지했습니다." : cause instanceof Error ? cause.message : "요청에 실패했습니다.");
     } finally {
       if (id) {
-        await refreshSession(id).catch(() => {});
+        await refreshSession(id).catch(() => setError("대화 기록을 갱신하지 못했습니다. 세션을 다시 열어 주세요."));
       }
       activeRequest.current = null;
       liveReply.reset();
@@ -210,13 +233,33 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
         {sessionError && <p className="hint" role="status">{sessionError}</p>}
         <nav aria-label="저장된 대화">
           {sessions.data?.sessions.map((session) => (
-            <button key={session.id} type="button" aria-current={session.id === sessionId ? "true" : undefined}
-              disabled={busy} onClick={() => openSession(session.id)}>
-              <span className="session-title">{session.title}</span>
-              <small className="session-directory" title={session.dir ?? "dir: null"}>{session.dir ? session.dir.split("/").pop() : "프로젝트 미지정"}</small>
-            </button>
+            <div className="session-entry" key={session.id}>
+              <button className="session-open" type="button" aria-current={session.id === sessionId ? "true" : undefined}
+                disabled={busy} onClick={() => openSession(session.id)}>
+                <span className="session-title">{session.title}</span>
+                <small className="session-directory" title={session.dir ?? "dir: null"}>{session.dir ? session.dir.split("/").pop() : "프로젝트 미지정"}</small>
+              </button>
+              <button className="session-delete" type="button" disabled={busy || deleteSession.isPending}
+                aria-label={`대화 삭제: ${session.title}`} title="대화 삭제"
+                onClick={() => { deleteSession.reset(); setDeleteTarget({ id: session.id, title: session.title }); }}>
+                <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
+                  <path d="M3.5 5.5h13M8 5.5V3.75h4V5.5m3.75 0-.7 10.05a1.5 1.5 0 0 1-1.5 1.4h-6.1a1.5 1.5 0 0 1-1.5-1.4L5.25 5.5m3 3v5m3.5-5v5" />
+                </svg>
+              </button>
+            </div>
           ))}
         </nav>
+        <Dialog open={deleteTarget !== null} title="대화 삭제" busy={deleteSession.isPending} onClose={() => setDeleteTarget(null)}>
+          <p className="session-delete-copy"><strong>{deleteTarget?.title}</strong> 대화와 저장된 기록을 삭제할까요?</p>
+          <p className="session-delete-copy">삭제한 대화는 복구할 수 없습니다.</p>
+          {deleteSession.isError && <p className="error" role="alert">{deleteSession.error.message}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="secondary-button" disabled={deleteSession.isPending} onClick={() => setDeleteTarget(null)}>취소</button>
+            <button type="button" className="danger-button" disabled={deleteSession.isPending} onClick={() => void confirmDeleteSession()}>
+              {deleteSession.isPending ? "삭제 중…" : "대화 삭제"}
+            </button>
+          </div>
+        </Dialog>
       </>}>
       <div className="chat-area">
         <header className="bar">
@@ -295,6 +338,10 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                   }
                 }}
               />
+              {projectDir && <label className="mcp-write-approval">
+                <input type="checkbox" checked={mcpWriteApproved} onChange={(event) => setMcpWriteApproved(event.target.checked)}
+                  disabled={busy || loading || workspaceChanging} /> 이번 요청에서 MCP 파일 변경 승인
+              </label>}
               <div className="composer-controls">
                 <div className="skills">
                   <label htmlFor="skill">스킬</label>
@@ -324,6 +371,8 @@ const StoredTurns = memo(function StoredTurns({ turns, onExpand }: { turns: Turn
     <div className="turn" key={turn.id}>
       {turn.messages.map((message) => <Message key={message.role} {...message}
         {...(message.role === "assistant" ? storedMessageMetadata(turn.response_body) : {})} />)}
+      {turn.status === "failed" && <p className="error">{turn.failure || "응답 실패"}</p>}
+      {turn.status === "cancelled" && <p className="hint">생성을 중지했습니다.</p>}
       <Exchange turn={turn} onExpand={onExpand} />
     </div>
   ));

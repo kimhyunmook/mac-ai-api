@@ -1,6 +1,6 @@
 "use client";
 
-import { setTrainingNotice, trainingNotices, useTrainingNotices } from "./notice-preferences";
+import { setTrainingNotice, trainingNotices, useTrainingNotices } from "../../training/notice-preferences";
 import styles from "./training.module.css";
 
 export function TrainingNoticeSettings() {

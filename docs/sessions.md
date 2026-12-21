@@ -66,7 +66,7 @@ Ollama 문서는 요청마다 `messages`를 대화 이력으로 넘기도록 정
 - [Next.js 채팅 테스트 요청](../gui/app/api/chat/route.ts)
 - [세션 컨텍스트 예산·요약기](../gui/app/api/chat/context.ts)
 - [스트리밍 기록](../gui/app/api/chat/recording.ts)
-- [GUI 요청·응답 표시](../gui/app/sessions.tsx)
+- [GUI 요청·응답 표시](../gui/app/components/chat/sessions.tsx)
 
 ## 파일 작업 실행 결과
 

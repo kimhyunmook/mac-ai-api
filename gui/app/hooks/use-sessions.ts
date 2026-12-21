@@ -1,7 +1,7 @@
 "use client";
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Session, SessionDetail } from "../sessions";
+import type { Session, SessionDetail } from "../components/chat/sessions";
 import { json } from "./api";
 
 const listKey = ["sessions", "list"] as const;
@@ -38,6 +38,17 @@ export function useCreateSession() {
     mutationFn: (dir: string | null) => json<Session>("/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }) }),
     onSuccess: (session) => {
       client.setQueryData<SessionDetail>(detailOptions(session.id).queryKey, { ...session, turns: [] });
+    },
+  });
+}
+
+export function useDeleteSession() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => json<{ id: string }>(`/api/sessions/${id}`, { method: "DELETE" }),
+    onSuccess: (_result, id) => {
+      client.removeQueries({ queryKey: detailOptions(id).queryKey });
+      void client.invalidateQueries({ queryKey: listKey });
     },
   });
 }

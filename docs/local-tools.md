@@ -85,7 +85,7 @@ Tauri가 생성한 `DESKTOP_WORKSPACE_TOKEN`을 API 자식 프로세스에 전�
 - [네이티브 폴더 등록·해제](../gui/src-tauri/src/workspace.rs)
 - [Tauri 요청 감지 훅](../gui/app/hooks/use-chat.ts)
 - [Next.js 라우팅·응답 기록](../gui/app/api/chat/route.ts)
-- [폴더 접근 UI](../gui/app/workspace-panel.tsx)
+- [폴더 접근 UI](../gui/app/components/chat/workspace-panel.tsx)
 
 모델의 `tool_calls` 메시지와 도구 결과를 다음 요청에 함께 보내는 구조는 [Ollama 공식 Tool calling 문서](https://docs.ollama.com/capabilities/tool-calling)를 따른다.
 

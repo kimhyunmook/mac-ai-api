@@ -2,6 +2,7 @@ import { cp, mkdir, rm, chmod } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { bundleMcp } from './bundle-mcp.mjs';
 const gui = fileURLToPath(new URL('../', import.meta.url));
 const root = path.dirname(gui);
 execFileSync('npm', ['run', 'build'], {cwd: gui, stdio: 'inherit'});
@@ -14,6 +15,7 @@ await cp(path.join(gui, '.next/static'), path.join(output, 'next/.next/static'),
 // Portable Node has no Homebrew libnode dependency; copying system Node is insufficient.
 await cp(path.join(gui, 'node_modules/node/bin/node'), path.join(output, 'node'));
 await cp(path.join(root, 'backend/dist/mac-ai-api'), path.join(output, 'python-api'), {recursive: true});
+await bundleMcp(gui, path.join(output, 'mcp'));
 await cp(path.join(gui, 'scripts/next-parent.mjs'), path.join(output, 'next-parent.mjs'));
 await chmod(path.join(output, 'node'), 0o755);
 await chmod(path.join(output, 'python-api/mac-ai-api'), 0o755);

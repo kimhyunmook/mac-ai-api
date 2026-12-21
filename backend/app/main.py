@@ -9,10 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import admin, agent, compat, sessions
+from app.api import admin, agent, compat, huggingface, mcp, sessions
 from app.core.config import Settings
 from app.core.security import GenerationGate, authorize
+from app.datasets.hub import Hub
+from app.datasets.import_jobs import Imports
 from app.datasets.service import router as dataset_router
+from app.providers.mcp import Mcp
 from app.providers.ollama import Ollama, OllamaInference
 from app.repositories.database import Database
 from app.repositories.skills import Skills
@@ -80,10 +83,13 @@ def create_app(settings=None, transport=None):
         state.ollama = Ollama(settings, transport)
         state.inference = OllamaInference(state.ollama)
         state.skills = Skills(state.db)
-        state.agent = AgentRuntime(settings, state.inference, state.skills)
+        state.mcp = Mcp(settings, state.db)
+        state.agent = AgentRuntime(settings, state.inference, state.skills, mcp=state.mcp)
         state.models = Models(settings)
         state.workspace = Workspace(settings.desktop_workspace_token)
         state.training = Training(state)
+        state.hub = Hub(settings)
+        state.hf_imports = Imports(state)
         parent_watch = None
         if settings.desktop_parent_pid:
             import os
@@ -100,17 +106,23 @@ def create_app(settings=None, transport=None):
         try:
             if settings.database_url:
                 await state.db.connect(settings.database_url)
+                await state.mcp.configure()
+                state.mcp.start_monitor()
             await state.models.load(state.db)
             await state.training.recover()
+            await state.hf_imports.recover()
             yield
         finally:
             if parent_watch:
                 parent_watch.cancel()
                 await asyncio.gather(parent_watch, return_exceptions=True)
+            await state.hf_imports.close()
+            await state.hub.close()
             await state.training.close()
             if state.models.background:
                 state.models.background.cancel()
                 await asyncio.gather(state.models.background, return_exceptions=True)
+            await state.mcp.close()
             state.workspace.close()
             await state.ollama.close()
             await state.db.close()
@@ -160,8 +172,10 @@ def create_app(settings=None, transport=None):
         sessions.router,
         agent.router,
         admin.router,
+        mcp.router,
         model_router,
         dataset_router,
+        huggingface.router,
         training_router,
     ):
         app.include_router(router)

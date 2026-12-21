@@ -1,10 +1,12 @@
 import asyncio
 import json
+import logging
 from time import monotonic
 from uuid import uuid4
 
 from pydantic import ValidationError
 
+from app.providers.mcp import McpError
 from app.services.blocking import run_blocking
 from app.services.tools import MUTATIONS, READ_ONLY, WORKSPACE_TOOLS, ReferenceArgs
 from app.services.workspace import relative
@@ -31,6 +33,8 @@ class ToolExecutor:
         self.read_pages = {}
         self.mutations = {}
         self.iteration = 0
+        self.mcp_rows = {}
+        self.mcp_tools = None
 
     def record(self, name, args, value, source=None, *, started=None):
         event = {
@@ -77,6 +81,8 @@ class ToolExecutor:
                 note="Use the matching page already in this conversation or request next_start_line.",
             )
         operation = self.record(name, args, value, source, started=started)
+        if self.mcp_tools and name in MUTATIONS and value.get("verified"):
+            self.mcp_tools.clear()
         if name == "read_file" and "error" not in value:
             self.run.references.append(value["path"])
             if key and not value.get("reused"):
@@ -93,6 +99,8 @@ class ToolExecutor:
             value = {"error": "Repeated identical failed call blocked", "code": "REPEATED_FAILURE"}
         else:
             try:
+                if name in self.mcp_rows and self.mcp_tools:
+                    return await self.mcp_call(name, args, started)
                 if tool:
                     args = tool.arguments.model_validate(args).model_dump()
                     if self.scope is not None:
@@ -125,3 +133,55 @@ class ToolExecutor:
             value["path"] = logged_args.get("path") if isinstance(logged_args.get("path"), str) else None
         self.record(name, logged_args, value, started=started)
         return value
+
+    async def mcp_call(self, name, args, started):
+        row = self.mcp_rows[name]
+        receipt = None
+        if row["mcp_server_id"] == "filesystem" and row["policy"] == "read":
+            receipt = (name, json.dumps(args, sort_keys=True))
+            if receipt in self.mcp_tools.receipts:
+                value = {
+                    "reused": True,
+                    "cached_operation_id": self.mcp_tools.receipts[receipt],
+                    "note": "Use the existing result or request a different range.",
+                }
+                self.record(name, {}, value, "mcp", started=started)
+                return value
+        pool = self.mcp_tools.manager.db.pool
+        audit = None
+        try:
+            audit = await pool.fetchval(
+                """INSERT INTO mac_ai.mcp_tool_events(task_id,tool_name,status,latency_ms)
+                VALUES($1,$2,'running',0) RETURNING id""",
+                self.run.id,
+                name,
+            )
+        except Exception:
+            logging.getLogger(__name__).warning("MCP audit write failed for task %s", self.run.id)
+        status = "cancelled"
+        try:
+            try:
+                value = await self.mcp_tools.call(self, row, args)
+            except (McpError, OSError, ValueError, TypeError, KeyError) as error:
+                code = str(error) if isinstance(error, McpError) else "ACCESS_DENIED"
+                hint = "Use the tool input schema and a project-relative path; use '.' for the root."
+                value = {"error": "MCP tool could not complete the authorized operation", "code": code, "hint": hint}
+            safe_args = {
+                field: val for field, val in args.items() if field in {"path", "paths", "source", "destination"}
+            }
+            operation = self.record(name, safe_args, value, "mcp", started=started)
+            if receipt is not None and "error" not in value:
+                self.mcp_tools.receipts[receipt] = operation
+            status = str(value.get("code", "ok"))
+            return value
+        finally:
+            if audit is not None:
+                try:
+                    await pool.execute(
+                        "UPDATE mac_ai.mcp_tool_events SET status=$2,latency_ms=$3 WHERE id=$1",
+                        audit,
+                        status,
+                        (monotonic() - started) * 1000,
+                    )
+                except Exception:
+                    logging.getLogger(__name__).warning("MCP audit update failed for task %s", self.run.id)

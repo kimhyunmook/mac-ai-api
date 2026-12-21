@@ -70,7 +70,7 @@
 
 ## 4. API·세션·GUI 결과 계약
 
-수정 대상: [에이전트 API](../backend/app/api/agent.py), [세션 API](../backend/app/api/sessions.py), [Next 연결](../gui/app/api/chat/route.ts), [API 기록 표시](../gui/app/sessions.tsx), [세션 문서](sessions.md).
+수정 대상: [에이전트 API](../backend/app/api/agent.py), [세션 API](../backend/app/api/sessions.py), [Next 연결](../gui/app/api/chat/route.ts), [API 기록 표시](../gui/app/components/chat/sessions.tsx), [세션 문서](sessions.md).
 
 - HTTP 성공 여부와 작업 성공 여부를 분리한다. 모델 응답을 정상 수신한 200에서도 도구 작업은 실패할 수 있다.
 - `done`은 응답 종료 의미로 유지한다. 별도 `execution` 필드에 작업 ID, `status`, 요청·완료·실패 작업, 검증 결과를 기록한다.

@@ -17,7 +17,7 @@ Python 3.12 + FastAPI가 API·AI 도구·세션·모델 관리의 기준입니�
 | 모델 설치·활성 전환·다른 런타임 목록 | [models.py](backend/app/services/models.py), [모델 문서](docs/models.md) |
 | 데이터셋·학습 작업 | [데이터셋 API](backend/app/datasets/service.py), [학습 매니저](backend/app/training/service.py), [worker](backend/app/training/worker.py), [MLX 데이터 사전 검사](backend/app/training/preflight.py), [호환성](backend/app/training/compatibility.py), [제약](docs/training.md) |
 | Tauri·Python sidecar·패키징 | [앱 수명주기](gui/src-tauri/src/main.rs), [네이티브 전달 계층](gui/src-tauri/src/workspace.rs), [Python 번들](scripts/build-python.py), [앱 빌드](gui/scripts/prepare-desktop.mjs) |
-| GUI·React Query·Markdown | [GUI 지침](gui/AGENTS.md), [디자인 스킬](skills/gui-ui-design/SKILL.md), [채팅](gui/app/chat.tsx), [훅](gui/app/hooks/use-chat.ts), [Markdown](gui/app/message-content.tsx) |
+| GUI·React Query·Markdown | [GUI 지침](gui/AGENTS.md), [디자인 스킬](skills/gui-ui-design/SKILL.md), [채팅](gui/app/components/chat/chat.tsx), [훅](gui/app/hooks/use-chat.ts), [Markdown](gui/app/components/chat/message-content.tsx) |
 | 테스트·전환 이력·롤백 | [계약 검증](backend/tests/test_contracts.py), [DB 검증](backend/tests/test_live_database.py), [worker 검증](backend/tests/test_training.py), [전환 문서](docs/python-migration.md) |
 
 ## 요청 흐름

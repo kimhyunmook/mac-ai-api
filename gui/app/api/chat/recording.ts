@@ -1,3 +1,4 @@
+import { replyFailure, replyStream } from "../../lib/chat-stream";
 import { sessionBackend } from "../sessions/store";
 
 type Outcome = "completed" | "failed" | "cancelled";
@@ -33,13 +34,6 @@ export function recorder(path: string) {
   };
 }
 
-type Frame = {
-  message?: { content?: string };
-  done?: boolean;
-  error?: string;
-  references_read?: string[];
-};
-
 const MAX_CAPTURE_BYTES = 384 * 1024;
 
 export function recordStream(
@@ -48,38 +42,23 @@ export function recordStream(
   finish: (result: Finish) => Promise<void>,
 ) {
   const reader = upstream.body!.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
+  const stream = replyStream();
   let captured = "";
   let capturedBytes = 0;
   let truncated = false;
+  let cancelled = false;
   let assistant = "";
   let references: string[] = [];
-  let done = false;
-  let failure: string | undefined;
-
-  function frame(line: string) {
-    if (!line.trim()) return;
-    const data: Frame = JSON.parse(line);
-    if (data.error) failure = data.error;
-    if (data.message?.content) assistant += data.message.content;
-    if (data.done) {
-      done = true;
-      references = data.references_read ?? [];
-    }
-  }
 
   function capture(text: string) {
     if (truncated) return;
     capturedBytes += Buffer.byteLength(text);
     if (capturedBytes > MAX_CAPTURE_BYTES) {
       truncated = true;
+      captured = '{"recording_truncated":true}\n';
       return;
     }
     captured += text;
-    const lines = (pending + text).split("\n");
-    pending = lines.pop() ?? "";
-    for (const line of lines) frame(line);
   }
 
   function save(status: Outcome, reason?: string) {
@@ -89,7 +68,7 @@ export function recordStream(
       content_type: upstream.headers.get("content-type"),
       response_body: captured,
       failure: reason,
-      assistant: status === "completed" ? assistant : undefined,
+      assistant: assistant || undefined,
       references,
     });
   }
@@ -98,26 +77,42 @@ export function recordStream(
     async pull(controller) {
       try {
         const chunk = await reader.read();
+        if (cancelled) return;
+        if (signal.aborted) {
+          await reader.cancel().catch(() => {});
+          await save("cancelled", "사용자가 요청을 취소했습니다.");
+          controller.close();
+          return;
+        }
         if (!chunk.done) {
-          capture(decoder.decode(chunk.value, { stream: true }));
+          capture(stream.push(chunk.value));
           controller.enqueue(chunk.value);
           return;
         }
-        capture(decoder.decode());
-        if (!truncated) frame(pending);
-        const reason = truncated ? "응답 기록이 384 KiB를 초과했습니다."
-          : failure || (!done || !assistant.trim() ? "완료된 답변을 받지 못했습니다." : undefined);
-        await save(reason ? "failed" : "completed", reason);
-        if (reason) controller.enqueue(new TextEncoder().encode(JSON.stringify({ error: reason }) + "\n"));
-        controller.close();
+        const { content, terminal } = stream.end();
+        assistant = content;
+        references = terminal.references_read ?? [];
+        if (truncated) {
+          const { done, done_reason, eval_count, prompt_eval_count } = terminal;
+          const metadata = { done, done_reason, eval_count, prompt_eval_count };
+          captured += JSON.stringify(metadata) + "\n";
+        }
+        const failure = replyFailure(terminal);
+        await save(failure ? "failed" : "completed", failure);
+        if (!cancelled) controller.close();
       } catch (cause) {
+        if (cancelled) return;
         const reason = cause instanceof Error ? cause.message : "응답 스트림이 중단되었습니다.";
         await reader.cancel().catch(() => {});
         await save(signal.aborted ? "cancelled" : "failed", reason).catch(console.error);
-        controller.error(cause);
+        if (!cancelled) {
+          controller.enqueue(new TextEncoder().encode("\n" + JSON.stringify({ error: reason }) + "\n"));
+          controller.close();
+        }
       }
     },
     async cancel() {
+      cancelled = true;
       await reader.cancel().catch(() => {});
       await save("cancelled", "사용자가 요청을 취소했습니다.").catch(console.error);
     },

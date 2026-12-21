@@ -70,6 +70,31 @@ fn wait_ready(port: u16, services: &Services) -> Result<(), Box<dyn std::error::
     }
     Err("Local service startup timed out".into())
 }
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "Invalid external URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Only public HTTP and HTTPS URLs can be opened".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("/usr/bin/open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Could not open the system browser".into())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Opening Hugging Face links requires macOS".into())
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .manage(Services::default())
@@ -82,7 +107,8 @@ fn main() {
             workspace::list_workspace,
             workspace::read_workspace_file,
             workspace::search_workspace,
-            workspace::clear_workspace
+            workspace::clear_workspace,
+            open_external_url
         ])
         .setup(|app| {
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {

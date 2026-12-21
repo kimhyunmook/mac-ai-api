@@ -1,5 +1,6 @@
-import { activeModel } from "../../model-config";
-import { backendUrl } from "../../registry";
+import { parseFrame, replyFailure } from "../../lib/chat-stream";
+import { activeModel } from "../../lib/model-config";
+import { backendUrl } from "../../lib/registry";
 import { sessionBackend } from "../sessions/store";
 import { recorder, recordStream } from "./recording";
 import { buildSessionContext, configuredContextTokens, configuredOutputTokens, ContextError } from "./context";
@@ -26,12 +27,13 @@ export async function POST(request: Request) {
   let messages: unknown;
   let skill: unknown;
   let autoSkill: unknown;
+  let mcpWriteApproved: unknown;
   let sessionId: unknown;
   let desktop: unknown;
   let dir: unknown;
   let desktopTicket: unknown;
   try {
-    ({ messages, skill, autoSkill, sessionId, desktop, desktopTicket, dir } = JSON.parse(payload));
+    ({ messages, skill, autoSkill, mcpWriteApproved, sessionId, desktop, desktopTicket, dir } = JSON.parse(payload));
   } catch {
     return Response.json({ error: "대화 형식이 올바르지 않습니다." }, { status: 400 });
   }
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
     ];
     const requestBody = agent ? {
       skill, auto_skill: autoSkill === true && !skill, model, messages: conversation, num_ctx: numCtx,
-      ...(desktop === true && { workspace: { dir: directory } }),
+      ...(desktop === true && { workspace: { dir: directory }, ...(mcpWriteApproved === true && { mcp_write_approved: true }) }),
       ...(contextSummary && { context_summary: contextSummary }),
       ...(sessionMemory && { session_memory: sessionMemory }),
     } : {
@@ -145,16 +147,26 @@ export async function POST(request: Request) {
     let body: BodyInit | null;
     if (agent) {
       const raw = await upstream.text();
-      const response = JSON.parse(raw);
-      const selectionRequired = response.workspace_permission === "select_folder";
-      await finish?.({ status: selectionRequired ? "failed" : "completed", http_status: upstream.status,
-        content_type: upstream.headers.get("content-type"), response_body: raw,
-        ...(selectionRequired ? { failure: response.message?.content } : {
-          assistant: response.message?.content, references: response.references_read,
-        }) });
-      body = raw.trim() + "\n";
+      let response;
+      try {
+        response = parseFrame(raw);
+        if (!response.done || !response.message?.content?.trim()) throw new Error();
+      } catch {
+        const failure = "에이전트가 완성된 답변을 반환하지 않았습니다.";
+        await finish?.({ status: "failed", http_status: upstream.status, failure });
+        return Response.json({ error: failure }, { status: 502 });
+      }
+      const failure = replyFailure(response);
+      await finish?.({ status: failure ? "failed" : "completed", http_status: upstream.status,
+        content_type: upstream.headers.get("content-type"), response_body: raw, failure,
+        assistant: response.message.content, references: response.references_read });
+      body = JSON.stringify(response) + "\n";
+    } else if (!upstream.body) {
+      const failure = "응답 본문이 비어 있습니다.";
+      await finish?.({ status: "failed", http_status: upstream.status, failure });
+      return Response.json({ error: failure }, { status: 502 });
     } else {
-      body = finish && upstream.body ? recordStream(upstream, request.signal, finish) : upstream.body;
+      body = finish ? recordStream(upstream, request.signal, finish) : upstream.body;
     }
     return new Response(body, {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },

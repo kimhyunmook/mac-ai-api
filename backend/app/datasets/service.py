@@ -3,10 +3,13 @@ import json
 import random
 import re
 import uuid
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.security import require_auth
+from app.services.blocking import run_blocking
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 SECRET = re.compile(
@@ -90,8 +93,35 @@ def dataset_root(settings, identifier, version):
     return settings.ai_data_dir / "datasets" / identifier / str(version)
 
 
+def write_version_files(folder, splits):
+    folder.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    manifest = {}
+    with TemporaryDirectory(prefix="pending-", dir=folder.parent) as temporary:
+        staged = Path(temporary) / "version"
+        staged.mkdir(mode=0o700)
+        for split, rows in splits.items():
+            raw = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
+            name = f"{split}.jsonl"
+            digest = hashlib.sha256(raw).hexdigest()
+            if folder.exists():
+                if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
+                    raise ValueError("Stored dataset version conflicts with the retry")
+            else:
+                path = staged / name
+                with path.open("xb") as file:
+                    path.chmod(0o600)
+                    file.write(raw)
+            manifest[split] = {"rows": len(rows), "sha256": digest}
+        if not folder.exists():
+            staged.rename(folder)
+    return manifest
+
+
 async def register(request, data, identifier=None):
-    state = request.app.state
+    return await register_dataset(request.app.state, data, identifier)
+
+
+async def register_dataset(state, data, identifier=None, *, source=None):
     pool = state.db.require()
     try:
         splits = prepare(data)
@@ -118,15 +148,7 @@ async def register(request, data, identifier=None):
                 "SELECT coalesce(max(version),0)+1 FROM mac_ai.dataset_versions WHERE dataset_id=$1", identifier
             )
             folder = dataset_root(state.settings, identifier, version)
-            folder.mkdir(parents=True, mode=0o700)
-            manifest = {}
-            for split, rows in splits.items():
-                raw = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
-                path = folder / f"{split}.jsonl"
-                with path.open("xb") as file:
-                    path.chmod(0o600)
-                    file.write(raw)
-                manifest[split] = {"rows": len(rows), "sha256": hashlib.sha256(raw).hexdigest()}
+            manifest = await run_blocking(write_version_files, folder, splits)
             validation = {
                 "valid": True,
                 "privacy_scan": "heuristic; manual review still required",
@@ -134,12 +156,13 @@ async def register(request, data, identifier=None):
                 "token_length_checked": False,
             }
             await connection.execute(
-                "INSERT INTO mac_ai.dataset_versions(dataset_id,version,digest,manifest,validation) VALUES($1,$2,$3,$4,$5)",
+                "INSERT INTO mac_ai.dataset_versions(dataset_id,version,digest,manifest,validation,source) VALUES($1,$2,$3,$4,$5,$6)",
                 identifier,
                 version,
                 digest,
                 manifest,
                 validation,
+                source,
             )
     return {"id": identifier, "version": version, "digest": digest, "manifest": manifest, "validation": validation}
 
@@ -147,7 +170,9 @@ async def register(request, data, identifier=None):
 @router.get("/api/datasets")
 async def listing(request: Request):
     rows = await request.app.state.db.require().fetch(
-        "SELECT d.id,d.name,d.created_at,(SELECT max(version) FROM mac_ai.dataset_versions v WHERE v.dataset_id=d.id) AS version FROM mac_ai.datasets d ORDER BY created_at DESC"
+        """SELECT d.id,d.name,d.created_at,v.version,v.source FROM mac_ai.datasets d
+        LEFT JOIN LATERAL (SELECT version,source FROM mac_ai.dataset_versions
+        WHERE dataset_id=d.id ORDER BY version DESC LIMIT 1) v ON true ORDER BY d.created_at DESC"""
     )
     return {"datasets": [dict(row) for row in rows]}
 

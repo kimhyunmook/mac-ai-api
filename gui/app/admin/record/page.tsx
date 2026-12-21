@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { dashboardQuery, loadDatabase, type DashboardQuery } from "../data";
 import { databaseUrl, tableUrl } from "../links";
-import styles from "../dashboard.module.css";
+import styles from "../../components/admin/dashboard.module.css";
 
 export const metadata: Metadata = { title: "레코드 상세 | Mac AI" };
 

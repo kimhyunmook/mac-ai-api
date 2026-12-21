@@ -78,7 +78,7 @@ GUI는 API 상태 옆에 탐색 완료·검색 범위 내 미발견·추가 확�
 - [HTTP 진입점](../backend/app/api/agent.py)
 - [런타임](../backend/app/runtime/agent.py), [도구 루프](../backend/app/runtime/loop.py), [도구 실행](../backend/app/runtime/tools.py)
 - [범위 제한 검색·읽기](../backend/app/services/workspace.py)
-- [탐색·파일 변경 결과 UI](../gui/app/execution-result.tsx)
+- [탐색·파일 변경 결과 UI](../gui/app/components/chat/execution-result.tsx)
 - [파일 도구 보안 구조](file-tool-improvement-plan.md)
 
 ## 변경 완료 검토와 모델 평가

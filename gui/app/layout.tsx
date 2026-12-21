@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
-import { QueryProvider } from "./query-provider";
+import { QueryProvider } from "./components/query-provider";
 
 export const metadata: Metadata = {
   title: "Ollama 채팅 | Mac AI",

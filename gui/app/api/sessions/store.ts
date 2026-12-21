@@ -1,4 +1,4 @@
-import { backendUrl } from "../../registry";
+import { backendUrl } from "../../lib/registry";
 
 export async function sessionBackend(path: string, init?: RequestInit) {
   const key = process.env.AI_API_KEY;

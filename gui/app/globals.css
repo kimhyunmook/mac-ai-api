@@ -52,6 +52,7 @@ button:disabled, select:disabled { cursor: default; }
 .dashboard-link { padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; font-size: .8rem; }
 .dashboard-link:hover { background: var(--soft); }
 .dashboard-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.external-link-error { display: block; color: var(--error); font-size: .75rem; overflow-wrap: anywhere; user-select: text; }
 .brand { padding: 8px 9px 16px; font-size: .95rem; font-weight: 700; letter-spacing: -.02em; }
 .model { color: var(--text); font-size: .86rem; font-weight: 600; overflow-wrap: anywhere; }
 .examples button {
@@ -257,12 +258,33 @@ textarea::placeholder { color: var(--muted); }
 }
 .session-actions { flex-shrink: 0; }
 .session-sidebar h2 { font-size: .78rem; font-weight: 600; color: var(--muted); margin: 16px 8px 7px; }
-.session-sidebar nav { display: grid; gap: 3px; align-content: start; min-height: 0; overflow: auto; }
+.session-sidebar nav { display: grid; width: 100%; gap: 3px; align-content: start; min-height: 0; overflow: auto; }
 .session-sidebar nav button {
   background: transparent; border: 0; border-radius: 8px; padding: 8px;
   text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem;
 }
 .session-sidebar nav button:is(:hover, [aria-current="true"]) { background: var(--soft); }
+.session-entry { position: relative; display: flex; align-items: stretch; width: 100%; min-width: 0; border-radius: 8px; }
+.session-entry:hover, .session-entry:focus-within { background: var(--soft); }
+.session-sidebar nav .session-open { display: block; flex: 1 1 auto; width: 100%; min-width: 0; padding-inline-end: 40px; text-align: start; }
+.session-sidebar nav .session-open:hover { background: transparent; }
+.session-sidebar nav .session-delete {
+  position: absolute; inset-inline-end: 5px; top: 50%; z-index: 1;
+  display: grid; place-items: center; width: 30px; height: 30px; min-height: 30px; padding: 0;
+  border: 1px solid transparent; border-radius: 7px; color: var(--muted); background: var(--surface);
+  visibility: hidden; opacity: 0; pointer-events: none; transform: translateY(-50%);
+  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease, visibility 120ms;
+}
+.session-sidebar nav .session-delete svg { display: block; width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.session-entry:hover > .session-delete, .session-entry:focus-within > .session-delete {
+  visibility: visible; opacity: 1; pointer-events: auto;
+}
+.session-sidebar nav .session-delete:hover { color: #a33; border-color: var(--line); background: var(--page); }
+.session-sidebar nav .session-delete:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.session-delete-copy { margin: 0 0 10px; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dialog-actions button { min-height: 36px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.dialog-actions .danger-button { color: white; border-color: #a33; background: #a33; }
 .session-sidebar .new-chat {
   width: 100%;
   min-height: 38px;
@@ -281,7 +303,9 @@ textarea::placeholder { color: var(--muted); }
 .turn { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .exchange { border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: .83rem; }
 .exchange summary { cursor: pointer; padding: 8px 10px; }
-.exchange summary span { float: right; }
+.exchange > summary { display: list-item; overflow: auto; overflow-wrap: anywhere; }
+.exchange > summary .exchange-summary-actions { float: right; max-width: 100%; margin-inline-start: 0; }
+.tool-trace { padding-inline-start: 1.6rem; line-height: 1.75; overflow-wrap: anywhere; }
 .exchange-body { padding: 0 10px 10px; }
 .exchange h3 { font-size: .83rem; margin: 10px 0 4px; }
 .exchange h3 code { font-size: .72rem; font-weight: 400; }
@@ -298,11 +322,11 @@ textarea::placeholder { color: var(--muted); }
   .bar { min-height: 42px; }
   .brand { padding: 5px 0 7px; }
   .session-sidebar { padding: 6px 12px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .session-sidebar nav { display: flex; overflow: auto; }
+  .session-sidebar nav { display: grid; overflow: auto; }
   .session-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .session-sidebar .new-chat { width: auto; min-height: 34px; }
   .session-sidebar h2 { margin: 0 4px; }
-  .session-sidebar nav button { flex: 0 0 auto; max-width: 200px; }
+  .session-sidebar nav .session-entry { flex: none; max-width: none; }
 }
 
 .model-trigger {
@@ -451,3 +475,6 @@ textarea::placeholder { color: var(--muted); }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+.mcp-write-approval { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: var(--muted); font-size: .78rem; }
+.mcp-file-diff { overflow: auto; max-height: 320px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px; border-radius: 7px; background: var(--soft); }

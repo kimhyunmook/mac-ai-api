@@ -3,8 +3,8 @@ import Link from "next/link";
 import { ResizableSidebar } from "../../components/resizable-sidebar";
 import { dashboardQuery, loadDatabase, type DashboardQuery, type Table } from "../data";
 import { databaseUrl, tableUrl } from "../links";
-import { Records } from "../records";
-import styles from "../dashboard.module.css";
+import { Records } from "../../components/admin/records";
+import styles from "../../components/admin/dashboard.module.css";
 
 export const metadata: Metadata = { title: "데이터베이스 | Mac AI" };
 

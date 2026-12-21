@@ -1,0 +1,18 @@
+.sections, .detail { display: grid; gap: 12px; }
+.panel { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.panel header, .tools > div, .actions { display: flex; align-items: center; justify-content: space-between; gap: 9px; flex-wrap: wrap; }
+.panel header { padding: 12px 15px; border-bottom: 1px solid var(--border); }
+.panel h2, .detail h3 { margin: 0; font-size: 1rem; }
+.panel p, .tools small, .detail p { margin: 4px 0 0; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.tools { padding: 0 15px; }
+.tools > div, .tools > p { padding: 10px 0; }
+.tools > div + div { border-top: 1px solid var(--border); }
+.tools strong { font: 650 .82rem ui-monospace, monospace; overflow-wrap: anywhere; }
+.tools small { display: block; }
+.actions label, .detail label { font-size: .8rem; }
+.actions button { min-height: 33px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: .78rem; }
+.actions button:hover:not(:disabled) { background: var(--soft); }
+.actions button:disabled { opacity: .55; }
+.detail fieldset { display: grid; gap: 5px; border: 1px solid var(--line); border-radius: 7px; }
+.detail pre { max-height: 260px; overflow: auto; margin: 0; padding: 9px; background: var(--soft); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.error { color: var(--error); }

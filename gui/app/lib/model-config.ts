@@ -1,4 +1,4 @@
-import { sessionBackend } from "./api/sessions/store";
+import { sessionBackend } from "../api/sessions/store";
 
 export async function activeModel(): Promise<string> {
   const response = await sessionBackend("/api/model-settings/active");

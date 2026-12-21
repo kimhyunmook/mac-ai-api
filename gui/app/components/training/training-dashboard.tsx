@@ -5,10 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   activeJob, splitLabels, splits, statusLabels, trainingGet, trainingPost,
   type Adapter, type Capabilities, type Dataset, type Job, type Manifest, type Preflight,
-} from "./data";
+} from "../../training/data";
 import { DatasetImport } from "./dataset-import";
 import { TrainingNoticeSettings } from "./notice-settings";
-import { useTrainingNotices, visibleTrainingReasons } from "./notice-preferences";
+import { useTrainingNotices, visibleTrainingReasons } from "../../training/notice-preferences";
 import styles from "./training.module.css";
 
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 6 });
@@ -27,7 +27,7 @@ function QueryNotice({ pending, error, empty }: { pending?: boolean; error?: Err
   return empty ? <p className={styles.empty}>{empty}</p> : null;
 }
 
-export function TrainingDashboard() {
+export function TrainingDashboard({ initialDataset }: { initialDataset?: { id: string; version?: number } }) {
   const cache = useQueryClient();
   const capabilities = useQuery({ queryKey: queryKey("capabilities"), queryFn: ({ signal }) => trainingGet<Capabilities>("capabilities", signal), staleTime: 60_000 });
   const datasets = useQuery({ queryKey: queryKey("datasets"), queryFn: ({ signal }) => trainingGet<{ datasets: Dataset[] }>("datasets", signal) });
@@ -36,7 +36,7 @@ export function TrainingDashboard() {
     refetchInterval: (query) => query.state.data?.jobs.some((job) => activeJob(job.status)) ? 1500 : false,
   });
   const adapters = useQuery({ queryKey: queryKey("adapters"), queryFn: ({ signal }) => trainingGet<{ models: Adapter[] }>("adapters", signal) });
-  const [choice, setChoice] = useState<{ id: string; version?: number }>({ id: "" });
+  const [choice, setChoice] = useState<{ id: string; version?: number }>(initialDataset ?? { id: "" });
   const [jobId, setJobId] = useState("");
   const dataset = datasets.data?.datasets.find((entry) => entry.id === choice.id);
   const selected = jobs.data?.jobs.find((entry) => entry.id === jobId) ?? (jobId ? undefined : jobs.data?.jobs[0]);

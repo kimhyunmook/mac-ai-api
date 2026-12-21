@@ -27,7 +27,7 @@ npm run dev
 
 ### 답변 Markdown
 
-[답변 렌더러](../gui/app/message-content.tsx)는 `react-markdown`과 GFM을 사용해 제목·강조·목록·표·코드를 표시합니다. 역할 이름은 `.message-author`, 본문은 `.markdown-body`로 스타일 범위를 분리합니다. 강조는 본문 크기와 색상을 유지하며, 표는 키보드로 접근 가능한 가로 스크롤 영역에 표시합니다. 코드 블록은 언어 이름과 복사 버튼을 제공하고 긴 줄을 채팅 폭 안에서 줄바꿈합니다. 원시 HTML은 실행하지 않습니다.
+[답변 렌더러](../gui/app/components/chat/message-content.tsx)는 `react-markdown`과 GFM을 사용해 제목·강조·목록·표·코드를 표시합니다. 역할 이름은 `.message-author`, 본문은 `.markdown-body`로 스타일 범위를 분리합니다. 강조는 본문 크기와 색상을 유지하며, 표는 키보드로 접근 가능한 가로 스크롤 영역에 표시합니다. 코드 블록은 언어 이름과 복사 버튼을 제공하고 긴 줄을 채팅 폭 안에서 줄바꿈합니다. 원시 HTML은 실행하지 않습니다.
 
 [OpenAI ChatKit](https://developers.openai.com/ko-KR/api/docs/guides/chatkit)과 [공식 테마 문서](https://developers.openai.com/api/docs/guides/chatkit-themes)의 글꼴·간격·라이트/다크 테마 기준을 참고합니다. 현재는 기존 Ollama API와 Markdown 렌더러에 디자인 원칙을 적용하며 ChatKit SDK나 ChatKit 서버 프로토콜을 사용하지 않습니다.
 
@@ -37,7 +37,7 @@ GUI를 수정하는 에이전트는 [gui/AGENTS.md](../gui/AGENTS.md)를 통해 
 
 - [PostgreSQL 코딩 스킬 사용](coding-skills.md)
 - [모델 선택 및 자동 설치](models.md)
-- [화면과 대화 상태](../gui/app/chat.tsx)
+- [화면과 대화 상태](../gui/app/components/chat/chat.tsx)
 - [화면 스타일](../gui/app/globals.css)
 - [서버 측 API 연결](../gui/app/api/chat/route.ts)
 - [Python·Ollama 아키텍처](../agent.md)
@@ -50,8 +50,8 @@ Tauri 네이티브 앱 실행·패키징과 프로젝트 파일 첨부는 [데�
 
 각 턴의 API 기록은 접힌 상태에서도 오른쪽 **복사** 버튼으로 요청·응답 전체를 복사할 수 있습니다. 펼친 화면에서는 **전체 복사**, **요청 JSON 복사**, **응답 원문 복사**를 각각 제공합니다. 모델 답변의 코드 블록에도 복사 버튼이 있습니다. 복사에는 화면상 자동 줄바꿈을 넣지 않고 원래 텍스트를 사용합니다. 긴 코드·JSON은 채팅 폭 안에서 줄바꿈하며 높이 제한 없이 대화 스크롤에서 끝까지 볼 수 있습니다.
 
-- [공통 코드 블록과 클립보드 처리](../gui/app/code-block.tsx)
-- [턴별 상세 정보와 전체 복사](../gui/app/sessions.tsx)
+- [공통 코드 블록과 클립보드 처리](../gui/app/components/code-block.tsx)
+- [턴별 상세 정보와 전체 복사](../gui/app/components/chat/sessions.tsx)
 
 ## 프로젝트별 기록
 

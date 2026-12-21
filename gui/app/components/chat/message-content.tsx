@@ -4,7 +4,8 @@ import { Children, isValidElement, memo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { CodeBlock } from "./code-block";
+import { CodeBlock } from "../code-block";
+import { ExternalLink } from "../external-link";
 
 // Keep component identities stable while streamed text changes.
 const components: Components = {
@@ -15,7 +16,9 @@ const components: Components = {
       : undefined;
     return <CodeBlock title={language || "코드"}>{children}</CodeBlock>;
   },
-  a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+  a: ({ children, href }) => href
+    ? <ExternalLink href={href}>{children}</ExternalLink>
+    : <a>{children}</a>,
   table: ({ children }) => <div className="markdown-table-wrap" role="region" aria-label="답변 표" tabIndex={0}><table>{children}</table></div>,
 };
 const remarkPlugins = [remarkGfm];

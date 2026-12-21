@@ -1,7 +1,8 @@
 "use client";
 
-import { useRuntimeModels, type RuntimeId } from "./hooks/use-models";
-export type { RuntimeId } from "./hooks/use-models";
+import { useRuntimeModels, type RuntimeId } from "../../hooks/use-models";
+import { ExternalLink } from "../external-link";
+export type { RuntimeId } from "../../hooks/use-models";
 
 export const alternativeRuntimes = [
   { id: "lm-studio", label: "LM Studio" },
@@ -42,7 +43,7 @@ export function RuntimeModels({ id }: { id: RuntimeId }) {
           {recommendations.map((model) => (
             <article className="model-row" key={model.model_id}>
               <div>
-                <a href={model.source_url} target="_blank" rel="noreferrer">{model.label}</a>
+                <ExternalLink href={model.source_url}>{model.label}</ExternalLink>
                 <p><code>{model.model_id}</code></p>
               </div>
               <small>{model.format}</small>
@@ -50,7 +51,7 @@ export function RuntimeModels({ id }: { id: RuntimeId }) {
           ))}
         </div>
       )}
-      {runtime && <a className="runtime-doc" href={runtime.documentation} target="_blank" rel="noreferrer">{runtime.name} 서버 문서</a>}
+      {runtime && <ExternalLink className="runtime-doc" href={runtime.documentation}>{runtime.name} 서버 문서</ExternalLink>}
     </section>
   );
 }

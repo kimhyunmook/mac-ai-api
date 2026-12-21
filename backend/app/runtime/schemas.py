@@ -14,6 +14,7 @@ class AgentRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     skill: str | None = None
     auto_skill: bool = False
+    mcp_write_approved: bool = False
     model: str | None = None
     context_summary: str | None = Field(default=None, max_length=32000)
     session_memory: str | None = Field(default=None, max_length=SESSION_MEMORY_BYTES)

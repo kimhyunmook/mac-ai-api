@@ -23,6 +23,7 @@ def execution(task_id, events, interrupted=False):
             "verified": verified,
             "code": result.get("code"),
             "backup_id": result.get("backup_id"),
+            **{key: result[key] for key in ("provider", "diff", "destination") if key in result},
         }
     completed = sum(a["verified"] for a in actions.values())
     failed = len(actions) - completed

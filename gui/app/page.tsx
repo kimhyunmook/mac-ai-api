@@ -1,6 +1,6 @@
-import Chat from "./chat";
-import { activeModel } from "./model-config";
-import { listSkills } from "./registry";
+import Chat from "./components/chat/chat";
+import { activeModel } from "./lib/model-config";
+import { listSkills } from "./lib/registry";
 
 export const dynamic = "force-dynamic";
 

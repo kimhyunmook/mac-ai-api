@@ -50,8 +50,8 @@ Python이 선택한 폴더를 메모리에 유지한다. 절대 경로·상위 �
 | 폴더 선택·해제·범위 등록·조회 | [workspace.rs](../gui/src-tauri/src/workspace.rs) |
 | 창과 패키지 설정 | [tauri.conf.json](../gui/src-tauri/tauri.conf.json) |
 | 로컬 페이지 IPC 권한 | [desktop.json](../gui/src-tauri/capabilities/desktop.json) |
-| 파일 UI·React Query | [workspace-panel.tsx](../gui/app/workspace-panel.tsx) |
-| 채팅 첨부 | [chat.tsx](../gui/app/chat.tsx) |
+| 파일 UI·React Query | [workspace-panel.tsx](../gui/app/components/chat/workspace-panel.tsx) |
+| 채팅 첨부 | [chat.tsx](../gui/app/components/chat/chat.tsx) |
 | Node·Next·Python 리소스 준비 | [prepare-desktop.mjs](../gui/scripts/prepare-desktop.mjs) |
 | 로컬 macOS 패키지 | [bundle-local.mjs](../gui/scripts/bundle-local.mjs) |
 

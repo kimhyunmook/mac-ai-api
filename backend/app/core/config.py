@@ -1,12 +1,17 @@
 import sys
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def resources() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+
+
+class ExternalMcp(BaseModel):
+    url: str
+    read_tools: set[str] = Field(default_factory=set)
 
 
 class Settings(BaseSettings):
@@ -29,6 +34,9 @@ class Settings(BaseSettings):
     ai_lm_studio_port: int = Field(default=1234, ge=1, le=65535)
     ai_llama_cpp_port: int = Field(default=8083, ge=1, le=65535)
     ai_mlx_lm_port: int = Field(default=8084, ge=1, le=65535)
+    mcp_external_servers: dict[str, ExternalMcp] = Field(default_factory=dict)
+    huggingface_api_key: SecretStr | None = None
+    hf_download_max_bytes: int = Field(default=512 * 1024**2, ge=1024**2, le=20 * 1024**3)
     ai_training_enabled: bool = False
     ai_training_python: Path | None = None
     ai_training_model_dir: Path | None = None

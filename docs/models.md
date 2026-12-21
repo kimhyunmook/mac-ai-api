@@ -16,7 +16,7 @@ Ollama 공식 라이브러리에서 확인한 로컬 태그 21개를 `mac_ai.mod
 - [DB 카탈로그와 활성 모델 저장](../migrations/0003_model_catalog.sql)
 - [Python 모델 설정 API](../backend/app/services/models.py)
 - [다운로드, 진행 상태, 전환](../backend/app/services/models.py)
-- [Next.js 모델 설정 화면](../gui/app/model-settings.tsx)
+- [Next.js 모델 설정 화면](../gui/app/components/models/model-settings.tsx)
 
 ## 다른 로컬 엔진
 
@@ -32,4 +32,4 @@ llama.cpp와 MLX LM은 Python 서버의 8080번 포트와 겹치지 않도록 �
 
 - [엔진별 추천 모델 DB](../migrations/0004_runtime_catalog.sql)
 - [로컬 서버 모델 조회](../backend/app/services/models.py)
-- [엔진별 모델 탭](../gui/app/runtime-models.tsx)
+- [엔진별 모델 탭](../gui/app/components/models/runtime-models.tsx)

@@ -1,8 +1,9 @@
 "use client";
 
 import { memo, useRef, useState } from "react";
-import { isInstalling, useModelSettings } from "./hooks/use-models";
+import { isInstalling, useModelSettings } from "../../hooks/use-models";
 import { alternativeRuntimes, RuntimeModels, type RuntimeId } from "./runtime-models";
+import { ExternalLink } from "../external-link";
 
 const categories = { coding: "코딩", general: "범용", reasoning: "추론" };
 const phases = {
@@ -72,7 +73,7 @@ export const ModelSettings = memo(function ModelSettings({ initialModel, busy }:
               return (
                 <article className="model-row" key={model.tag}>
                   <div>
-                    <a href={model.source_url} target="_blank" rel="noreferrer">{model.label}</a>
+                    <ExternalLink href={model.source_url}>{model.label}</ExternalLink>
                     <p>{model.description}</p>
                     <small>{categories[model.category]} · 약 {model.download_gb} GB · 권장 {model.recommended_ram_gb} GB RAM</small>
                   </div>
