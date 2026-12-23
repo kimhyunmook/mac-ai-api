@@ -1,4 +1,5 @@
-import { memo, useMemo, useState } from "react";
+import { QueryDetails } from "../query-details";
+import { memo, useMemo } from "react";
 import { CodeBlock, CopyButton } from "../code-block";
 import { ExecutionResult, executionLabel, parseDiscovery, parseExecution, type Execution } from "./execution-result";
 import type { MessageMetadata } from "../../lib/message-metadata";
@@ -25,16 +26,12 @@ const statusLabels: Record<Turn["status"], string> = {
 };
 
 export const Exchange = memo(function Exchange({ turn, onExpand }: { turn: Turn; onExpand: () => void }) {
-  const [expanded, setExpanded] = useState(false);
   const trace = useMemo(() => turn.endpoint === "/api/agent/chat" ? agentTrace(turn.response_body) : null,
     [turn.endpoint, turn.response_body]);
   const execution = trace?.execution;
   return (
-    <details className="exchange" onToggle={(event) => {
-      setExpanded(event.currentTarget.open);
-      if (event.currentTarget.open) onExpand();
-    }}>
-      <summary><code>POST {turn.endpoint}</code>
+    <QueryDetails name="turns" id={String(turn.id)} className="exchange" onExpand={onExpand}
+      summary={<><code>POST {turn.endpoint}</code>
         <span className="exchange-summary-actions">
           <span>{turnStatus(turn)}</span>
           {!!trace?.events.length && <span>도구 기록 {trace.events.length}건</span>}
@@ -42,8 +39,8 @@ export const Exchange = memo(function Exchange({ turn, onExpand }: { turn: Turn;
             <span className="execution-status" data-status={execution.status}>{executionLabel(execution)}</span>}
           <CopyButton description="API 상세 정보 전체 복사" text={() => exchangeText(turn)} />
         </span>
-      </summary>
-      {expanded && <div className="exchange-body">
+      </>}>
+      {() => <div className="exchange-body">
         <div className="exchange-toolbar"><span>API 상세 정보</span><CopyButton label="전체 복사" text={() => exchangeText(turn)} /></div>
         {trace?.reason && <p>종료 사유 · <code>{trace.reason}</code></p>}
         {!!trace?.events.length && <ol className="tool-trace" aria-label="도구 호출 기록">
@@ -58,7 +55,7 @@ export const Exchange = memo(function Exchange({ turn, onExpand }: { turn: Turn;
         {turn.response_body?.startsWith('{"recording_truncated":true}') &&
           <p className="hint">원문이 384 KiB를 넘어 종료 정보만 기록했습니다.</p>}
       </div>}
-    </details>
+    </QueryDetails>
   );
 });
 

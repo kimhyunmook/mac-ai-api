@@ -2,11 +2,13 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { sessionBackend } from "../api/sessions/store";
 
-type Table = { id: string; schema: string; name: string };
+type Table = { id: string; schema: string; name: string; dropId?: number | null };
 export type TableData = {
   id: string;
-  columns: { name: string; type: string; primary: boolean }[];
+  columns: { name: string; type: string; primary: boolean; editable?: boolean; required?: boolean; hasDefault?: boolean }[];
   rows: (string | null)[][];
+  orderBy?: string[];
+  revisions?: [string, string][] | null;
   rowKeys?: string[][];
   page: number;
   pageSize: number;

@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.security import require_auth
 from app.datasets.service import load_verified_splits
-from app.training.compatibility import capabilities
+from app.training.compatibility import MIN_AVAILABLE, MIN_TOTAL, capabilities
+from app.training.environment import Preferences, environment, save
 from app.training.preflight import PreflightReport, offline_environment, preflight_command
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -70,13 +71,14 @@ class Training:
         pool = state.db.require()
         if not config.confirmed:
             raise HTTPException(409, "Explicit training confirmation is required")
-        support = await capabilities(state.settings)
+        settings, _ = runtime_settings(state.settings)
+        support = await capabilities(settings)
         if not support["enabled"]:
             raise HTTPException(409, "; ".join(support["reasons"]))
         if self.task and not self.task.done():
             raise HTTPException(409, "A training job is already active")
         # Conservatively admit 4B full precision LoRA only with measured >=24 GiB memory.
-        if support["memory_bytes"] < 24 * 1024**3 or psutil.virtual_memory().available < 16 * 1024**3:
+        if support["memory_bytes"] < MIN_TOTAL or psutil.virtual_memory().available < MIN_AVAILABLE:
             raise HTTPException(
                 409,
                 "This initial full-precision 4B LoRA worker requires 24 GiB total / 16 GiB available memory; smaller-memory training is unverified",
@@ -105,7 +107,7 @@ class Training:
                 write_private(
                     data / f"{split}.jsonl", "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
                 )
-            model = str(state.settings.ai_training_model_dir.resolve())
+            model = str(settings.ai_training_model_dir.resolve())
             mlx = {
                 **config.model_dump(exclude={"dataset_id", "dataset_version", "confirmed"}),
                 "model": model,
@@ -123,7 +125,7 @@ class Training:
             }
             write_private(jobdir / "mlx-config.json", json.dumps(mlx))
             spec = {
-                "python": str(state.settings.ai_training_python.resolve()),
+                "python": str(settings.ai_training_python.absolute()),
                 "model": model,
                 "data": str(data),
                 "max_seq_length": config.max_seq_length,
@@ -276,9 +278,26 @@ def write_private(path, text):
         file.write(text)
 
 
+def runtime_settings(settings):
+    try:
+        return environment(settings)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/training/settings")
+async def configure(preferences: Preferences, request: Request):
+    try:
+        save(request.app.state.settings, preferences)
+    except OSError as exc:
+        raise HTTPException(500, "학습 설정 파일을 저장하지 못했습니다.") from exc
+    return {"saved": True}
+
+
 @router.get("/api/training/capabilities")
 async def support(request: Request):
-    return await capabilities(request.app.state.settings)
+    settings, setup = runtime_settings(request.app.state.settings)
+    return {**await capabilities(settings), "setup": setup}
 
 
 @router.get("/api/training/jobs")
@@ -382,8 +401,9 @@ class PreflightRequest(BaseModel):
 @router.post("/api/datasets/{identifier}/versions/{version}/mlx-preflight")
 async def check_dataset(identifier: str, version: int, config: PreflightRequest, request: Request):
     state = request.app.state
-    interpreter = state.settings.ai_training_python
-    model = state.settings.ai_training_model_dir
+    settings, _ = runtime_settings(state.settings)
+    interpreter = settings.ai_training_python
+    model = settings.ai_training_model_dir
     if not interpreter or not interpreter.is_file() or not model or not model.is_dir():
         raise HTTPException(409, "Configure a local MLX Python environment and checkpoint tokenizer first")
     record = await state.db.require().fetchrow(
@@ -399,7 +419,7 @@ async def check_dataset(identifier: str, version: int, config: PreflightRequest,
             )
         try:
             process = await asyncio.create_subprocess_exec(
-                *preflight_command(interpreter.resolve(), model.resolve(), folder, config.max_seq_length),
+                *preflight_command(interpreter.absolute(), model.resolve(), folder, config.max_seq_length),
                 env=offline_environment(),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

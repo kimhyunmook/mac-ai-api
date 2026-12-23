@@ -29,7 +29,7 @@ async function forward(request: Request, context: Context) {
   const hub = read ? hubRead.test(path) : hubWrite.test(path);
   const target = hub ? "/api/" + path + (read ? new URL(request.url).search : "") : read
     ? (Object.hasOwn(readRoutes, path) ? readRoutes[path] : jobLog.test(path) ? "/api/training/" + path : null)
-    : path === "jobs" || cancel.test(path) ? "/api/training/" + path
+    : path === "settings" || path === "jobs" || cancel.test(path) ? "/api/training/" + path
     : path === "datasets" || datasetAction.test(path) ? "/api/" + path : null;
   if (!target) return Response.json({ error: "지원하지 않는 학습 경로입니다." }, { status: 404 });
 

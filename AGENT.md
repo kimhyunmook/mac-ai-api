@@ -20,6 +20,10 @@ Python 3.12 + FastAPI가 API·AI 도구·세션·모델 관리의 기준입니�
 | GUI·React Query·Markdown | [GUI 지침](gui/AGENTS.md), [디자인 스킬](skills/gui-ui-design/SKILL.md), [채팅](gui/app/components/chat/chat.tsx), [훅](gui/app/hooks/use-chat.ts), [Markdown](gui/app/components/chat/message-content.tsx) |
 | 테스트·전환 이력·롤백 | [계약 검증](backend/tests/test_contracts.py), [DB 검증](backend/tests/test_live_database.py), [worker 검증](backend/tests/test_training.py), [전환 문서](docs/python-migration.md) |
 
+## 공통 선택 입력
+
+GUI의 단일 선택 드롭다운은 공통 [Select](gui/app/components/select.tsx)를 사용한다. 기본 `<select>`와 화면별 드롭다운 구현은 사용하지 않는다. `label`과 고유한 문자열 `value`를 가진 `options`를 전달한다. 상태를 관리할 때는 `value`와 `onValueChange`를 함께 사용하고, 폼 제출에는 `name`을 지정한다. 필수 선택은 제출 전에 유효한 값인지 검사한다. 키보드 조작과 모달 안에서의 동작을 확인한다.
+
 ## 요청 흐름
 
 ```text
@@ -46,7 +50,7 @@ Tauri 폴더 선택·일회용 티켓          PostgreSQL mac_ai / 선택 폴더
 
 기존 `mac_ai` 스키마와 SQLx `_sqlx_migrations` 이력·SHA384 체크섬을 유지합니다. `asyncpg`의 파라미터 쿼리와 트랜잭션을 사용합니다. `dir`는 세션에 고정되고 메시지는 세션의 프로젝트를 따릅니다. 미지정은 `null`, 목록에서 `dir` 필터를 생략하면 전체 대화를 표시합니다.
 
-Python의 `/api/sessions/{id}/compose`가 성공한 최근 최대 8턴을 컨텍스트 예산 안에서 선택합니다. 오래된 턴은 입력 예산에 맞춰 순차 요약하고 체크포인트를 저장합니다. 요약은 신뢰하지 않는 과거 데이터로 전달합니다. API 기록에는 실제 메시지·요약·컨텍스트 할당·원문 응답을 저장하며 인증 키와 티켓은 제외합니다.
+Python의 `/api/sessions/{id}/compose`가 답변이 저장된 최근 최대 8턴을 컨텍스트 예산 안에서 선택합니다. 실패한 작업은 미완료로 표시하고 요약에서 제외합니다. 오래된 완료 턴은 입력 예산에 맞춰 순차 요약하고 체크포인트를 저장합니다. 요약은 신뢰하지 않는 과거 데이터로 전달합니다. API 기록에는 실제 메시지·요약·컨텍스트 할당·원문 응답을 저장하며 인증 키와 티켓은 제외합니다.
 
 ## 파일 도구의 경계
 

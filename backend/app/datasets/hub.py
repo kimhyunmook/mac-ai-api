@@ -101,9 +101,11 @@ class Hub:
         except (httpx.HTTPError, TimeoutError, ValueError):
             raise HTTPException(502, "Hugging Face SDK 요청에 실패했습니다.") from None
 
-    async def search(self, text, sort):
+    async def search(self, text, sort, offset=0, limit=24):
         def fetch():
-            return [summary(info) for info in self.api.list_datasets(search=text or None, sort=SORTS[sort], limit=24)]
+            end = offset + limit
+            items = self.api.list_datasets(search=text or None, sort=SORTS[sort], limit=end)
+            return [summary(info) for info in islice(items, offset, end)]
 
         return await self.sdk(fetch)
 

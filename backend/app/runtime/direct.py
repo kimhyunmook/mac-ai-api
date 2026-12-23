@@ -5,6 +5,7 @@ from app.services.file_requests import (
     APPEND_CONFIRMATION,
     explicit_read,
     follow_up_append,
+    literal_directory,
     literal_write,
     named_file,
     previous_file,
@@ -22,7 +23,8 @@ async def direct_file_request(body, run, executor):
     ]:
         recent_path = previous_file(body.messages[-3].content, body.messages[-2].content)
 
-    write = literal_write(prompt)
+    directory = literal_directory(prompt)
+    write = ("create_directory", directory, None) if directory else literal_write(prompt)
     if write is None and recent_path:
         content = follow_up_append(prompt)
         if content is not None:
@@ -37,7 +39,9 @@ async def direct_file_request(body, run, executor):
             )
         if scope.fd is None:
             return run.request_workspace()
-        args = {"path": path, "content": content}
+        args = {"path": path}
+        if content is not None:
+            args["content"] = content
         if tool == "append_file":
             existing = await executor.workspace_call("read_file", {"path": path}, "application")
             if "error" in existing:
@@ -69,6 +73,17 @@ async def direct_file_request(body, run, executor):
                 expected_revision=existing["revision"],
             )
         outcome = await executor.workspace_call(tool, args, "application")
+        if tool == "create_directory":
+            if outcome.get("verified") is True:
+                return run.result(f"`{outcome['path']}` 폴더를 생성했습니다.")
+            reason = {
+                "ALREADY_EXISTS": "같은 이름의 파일이나 폴더가 이미 있습니다.",
+                "PATH_NOT_FOUND": "상위 폴더가 없습니다.",
+                "NOT_A_DIRECTORY": "상위 경로가 폴더가 아닙니다.",
+                "ACCESS_DENIED": "선택한 프로젝트 안에 접근 가능한 상대 경로를 지정해 주세요.",
+                "WORKSPACE_CHANGED": "작업 중 선택한 프로젝트가 변경됐습니다.",
+            }.get(outcome.get("code"), "API 기록에서 도구 오류를 확인해 주세요.")
+            return run.result(f"`{path}` 폴더 생성을 확인하지 못했습니다. {reason}", interrupted=True)
         if outcome.get("verified") is not True:
             return run.result(
                 f"`{path}` 작업에 실패했습니다. API 기록에서 도구 오류를 확인해 주세요.",

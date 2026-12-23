@@ -1,7 +1,7 @@
 "use client";
 
 import { setTrainingNotice, trainingNotices, useTrainingNotices } from "../../training/notice-preferences";
-import styles from "./training.module.css";
+import styles from "./css/training.module.css";
 
 export function TrainingNoticeSettings() {
   const hidden = useTrainingNotices();

@@ -38,7 +38,7 @@ GUI를 수정하는 에이전트는 [gui/AGENTS.md](../gui/AGENTS.md)를 통해 
 - [PostgreSQL 코딩 스킬 사용](coding-skills.md)
 - [모델 선택 및 자동 설치](models.md)
 - [화면과 대화 상태](../gui/app/components/chat/chat.tsx)
-- [화면 스타일](../gui/app/globals.css)
+- [화면 스타일](../gui/app/css/globals.css)
 - [서버 측 API 연결](../gui/app/api/chat/route.ts)
 - [Python·Ollama 아키텍처](../agent.md)
 

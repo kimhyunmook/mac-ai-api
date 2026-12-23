@@ -35,10 +35,10 @@ export function CopyButton({ text, label = "복사", description }: { text: stri
     timer.current = setTimeout(() => setStatus(""), 1800);
   }}><span role="status">{status || label}</span></button>;
 }
-export function CodeBlock({ value, title = "코드", children }: { value?: string; title?: string; children?: ReactNode }) {
+export function CodeBlock({ value, title = "코드", children, scrollable }: { scrollable?: boolean; value?: string; title?: string; children?: ReactNode }) {
   const code = useRef<HTMLPreElement>(null);
   return <section className="code-panel" aria-label={title}>
     <div className="code-toolbar"><span>{title}</span><CopyButton text={() => value ?? code.current?.textContent ?? ""} description={`${title} 복사`} /></div>
-    <pre ref={code}>{value !== undefined ? <code>{value}</code> : children}</pre>
+    <pre ref={code} tabIndex={scrollable ? 0 : undefined}>{value !== undefined ? <code>{value}</code> : children}</pre>
   </section>;
 }

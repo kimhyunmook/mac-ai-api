@@ -86,23 +86,32 @@ async def compose(state, session, prompt, directory, model):
     budget = context * 3 // 4
     if tokens(prompt) + 128 >= budget:
         raise HTTPException(413, "현재 메시지가 모델 컨텍스트 한도에 가깝습니다.")
-    completed = sorted(
-        (t for t in session["turns"] if t["status"] == "completed" and len(t["messages"]) == 2),
+    pairs = sorted(
+        (t for t in session["turns"] if t["status"] in ("completed", "failed") and len(t["messages"]) == 2),
         key=lambda t: int(t["id"]),
     )
+    completed = [t for t in pairs if t["status"] == "completed"]
     current_memory = session["session_memory_summary"]
     memory = await decide_session_memory(state, model, context, current_memory, completed, prompt)
     memory_cost = tokens(json.dumps(memory, ensure_ascii=False)) + 128 if memory else 0
-    available = [t for t in completed if int(t["id"]) > int(session["summary_through_turn_id"] or 0)]
+    available = [t for t in pairs if int(t["id"]) > int(session["summary_through_turn_id"] or 0)]
     recent = []
     used = 0
     recent_budget = budget - tokens(prompt) - max(128, int(context * 0.18)) - 256 - memory_cost
     for turn in reversed(available[-8:]):
+        # A visible reply can explain a follow-up even when the underlying task failed.
+        if turn["status"] == "failed":
+            user, reply = turn["messages"]
+            marked = {**reply, "content": "[이전 작업 미완료] " + reply["content"]}
+            turn = {**turn, "messages": [user, marked]}
+            if used + cost(turn) > recent_budget:
+                continue
         if used + cost(turn) > recent_budget:
             break
         recent.insert(0, turn)
         used += cost(turn)
-    older = available[: len(available) - len(recent)]
+    recent_ids = {t["id"] for t in recent}
+    older = [t for t in available if t["status"] == "completed" and t["id"] not in recent_ids]
     summary = session["context_summary"] or None
     if older:
         # One summary request never exceeds the model context, even for an imported long history.

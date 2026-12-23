@@ -240,13 +240,13 @@ async def composition_history(session, request):
                 raise HTTPException(404, "Session not found")
             pairs = await connection.fetch(
                 """WITH selected AS (
-                    SELECT id FROM mac_ai.chat_turns
-                    WHERE session_id=$1 AND status='completed' AND id > $2
+                    SELECT id,status FROM mac_ai.chat_turns
+                    WHERE session_id=$1 AND status IN ('completed','failed') AND id > $2
                     UNION ALL
-                    (SELECT id FROM mac_ai.chat_turns
+                    (SELECT id,status FROM mac_ai.chat_turns
                      WHERE session_id=$1 AND status='completed' AND id <= $2 ORDER BY id DESC LIMIT 4)
                 )
-                SELECT t.id,u.content AS prompt,a.content AS reply FROM selected t
+                SELECT t.id,t.status,u.content AS prompt,a.content AS reply FROM selected t
                 JOIN mac_ai.chat_messages u ON u.turn_id=t.id AND u.role='user'
                 JOIN mac_ai.chat_messages a ON a.turn_id=t.id AND a.role='assistant'
                 ORDER BY t.id""",
@@ -257,7 +257,7 @@ async def composition_history(session, request):
         "turns": [
             {
                 "id": str(pair["id"]),
-                "status": "completed",
+                "status": pair["status"],
                 "messages": [
                     {"role": "user", "content": pair["prompt"]},
                     {"role": "assistant", "content": pair["reply"]},

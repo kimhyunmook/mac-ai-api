@@ -336,6 +336,36 @@ async def test_stream_disconnect_before_first_frame_always_releases_slot():
 
 
 @pytest.mark.asyncio
+async def test_context_keeps_visible_failed_reply_only_in_recent_history():
+    from types import SimpleNamespace
+
+    from app.core.security import GenerationGate
+    from app.services.context import compose
+
+    class Provider:
+        async def complete(self, model, messages, **kwargs):
+            assert json.loads(messages[-1]["content"])["recent_user_messages"] == []
+            return {"content": '{"action":"keep","summary":null}'}
+
+    state = SimpleNamespace(settings=Settings(ai_api_key=KEY), gate=GenerationGate(), inference=Provider())
+    prompt = {"role": "user", "content": "문서 읽어 줘"}
+    reply = {"role": "assistant", "content": "파일을 찾지 못했습니다."}
+    session = {
+        "dir": None, "context_summary": None, "session_memory_summary": None, "summary_through_turn_id": None,
+        "turns": [
+            {"id": "1", "status": "failed", "messages": [prompt, reply]},
+            {"id": "2", "status": "failed", "messages": [prompt]},
+            {"id": "3", "status": "cancelled", "messages": [prompt, reply]},
+            {"id": "4", "status": "pending", "messages": [prompt]},
+        ],
+    }
+    result = await compose(state, session, "왜 실패했어?", None, "local")
+    assert result["messages"] == [prompt, {"role": "assistant", "content": "[이전 작업 미완료] 파일을 찾지 못했습니다."}]
+    assert reply["content"] == "파일을 찾지 못했습니다."
+    assert result["summary"] is None
+
+
+@pytest.mark.asyncio
 async def test_context_recent_eight_turns_and_persisted_summary():
     from types import SimpleNamespace
 

@@ -36,7 +36,7 @@ export function RuntimeModels({ id }: { id: RuntimeId }) {
             : <p>서버에 표시할 모델이 없습니다.</p>}
         </div>
       )}
-      {runtime && <p className="hint">이 탭은 모델 목록을 확인하는 용도입니다. 채팅 모델 전환은 Ollama 탭에서 할 수 있습니다.</p>}
+      {runtime && <p className="hint">이 엔진은 목록 조회만 지원합니다. AI Studio 채팅에는 Ollama 모델이 사용됩니다.</p>}
       {!!recommendations.length && (
         <div className="model-list">
           <h3>추천 모델</h3>

@@ -1,10 +1,29 @@
 import { json, post } from "../hooks/api";
 
+export type TrainingSetup = {
+  preferences: { enabled: boolean | null; python: string; checkpoint: string };
+  server_enabled: boolean;
+  python_source: string | null;
+  checkpoint_source: string | null;
+  python_paths: Record<string, string | null>;
+  checkpoint_paths: Record<string, string | null>;
+};
+
 export type Capabilities = {
+  setup?: TrainingSetup;
   enabled: boolean;
   reasons: string[];
   platform: string;
   memory_bytes: number | null;
+  diagnostics?: {
+    python: "unset" | "missing" | "present" | "probe_failed";
+    checkpoint: "unset" | "missing" | "present";
+    missing_files: string[];
+    available_bytes: number | null;
+    min_total_bytes: number;
+    min_available_bytes: number;
+    training_enabled: boolean;
+  };
   mlx_lm_version: string | null;
   base_checkpoint: string;
 };

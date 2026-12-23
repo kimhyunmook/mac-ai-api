@@ -25,6 +25,7 @@ async def status(request: Request):
     return {
         "token_configured": bool(request.app.state.hub.token),
         "download_max_bytes": request.app.state.settings.hf_download_max_bytes,
+        "stream_json_arrays": True,
     }
 
 
@@ -33,8 +34,13 @@ async def search(
     request: Request,
     q: Annotated[str, Query(max_length=100)] = "",
     sort: Literal["popular", "downloads", "latest"] = "popular",
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 24,
 ):
-    return {"datasets": await request.app.state.hub.search(q.strip(), sort)}
+    rows = await request.app.state.hub.search(q.strip(), sort, offset, limit + 1)
+    more = len(rows) > limit
+    capped = more and offset + limit > 10000
+    return {"datasets": rows[:limit], "has_more": more and not capped, "capped": capped}
 
 
 @router.get("/dataset")
@@ -88,15 +94,17 @@ async def preview(
 
 
 @router.get("/jobs")
-async def jobs(request: Request):
-    return {
-        "jobs": [
-            public(row)
-            for row in await request.app.state.db.require().fetch(
-                "SELECT * FROM mac_ai.hf_import_jobs ORDER BY created_at DESC LIMIT 50"
-            )
-        ]
-    }
+async def jobs(
+    request: Request,
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 50,
+):
+    rows = await request.app.state.db.require().fetch(
+        "SELECT * FROM mac_ai.hf_import_jobs ORDER BY created_at DESC,id DESC LIMIT $1 OFFSET $2",
+        limit + 1,
+        offset,
+    )
+    return {"jobs": [public(row) for row in rows[:limit]], "has_more": len(rows) > limit}
 
 
 @router.post("/jobs", status_code=202)

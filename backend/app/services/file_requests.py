@@ -34,6 +34,26 @@ def explicit_read(text):
     )
 
 
+def literal_directory(text):
+    """Only a complete command with one literal target can skip planning."""
+    path = r"""(?P<quote>[`"'])(?P<quoted>[\p{L}\p{N}_.@/ -]+)(?P=quote)|(?P<bare>[\p{L}\p{N}_.@/-]+)"""
+    target = rf"(?:{path})"
+    command = text.strip()
+    match = regex.fullmatch(
+        rf"(?:현재 프로젝트에 +|이 프로젝트에 +)?{target} *(?:이?라는 *)?(?:폴더|디렉토리|디렉터리)(?:를)? *"
+        r"(?:생성(?:해(?: ?(?:줘|주세요|봐))?|하기)?|만들어(?: ?(?:줘|주세요|봐))?)[.!]?",
+        command,
+    ) or regex.fullmatch(
+        rf"(?i)(?:please +)?(?:create|make) +(?:(?:a|the) +)?(?:folder|directory) +(?:named +)?{target}",
+        command,
+    )
+    if not match:
+        return None
+    if match["bare"] in {"새", "새로운", "이", "그", "해당", "여기에", "다시", "안"}:
+        return None
+    return match["quoted"] or match["bare"]
+
+
 def literal_write(text):
     """Recognize only a whole, unambiguous request with a literal value."""
     filename = named_file(text)

@@ -1,8 +1,7 @@
 export const databaseUrl = "/admin/database";
 
 export function tableUrl(table: string, page = 1) {
-  const query = new URLSearchParams({ table });
-  if (page !== 1) query.set("page", String(page));
+  const query = new URLSearchParams({ table, page: String(page) });
   return databaseUrl + "?" + query;
 }
 

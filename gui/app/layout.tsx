@@ -1,6 +1,7 @@
+import { HistoryShortcuts } from "./components/history-shortcuts";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import "./globals.css";
+import "./css/globals.css";
 import { QueryProvider } from "./components/query-provider";
 
 export const metadata: Metadata = {
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
-      <body><QueryProvider>{children}</QueryProvider></body>
+      <body><QueryProvider><HistoryShortcuts />{children}</QueryProvider></body>
     </html>
   );
 }

@@ -148,3 +148,36 @@ async def test_gated_viewer_failure_uses_fixed_message():
         assert "should not be forwarded" not in error.value.detail
     finally:
         await hub.close()
+
+
+def test_large_xlam_json_auto_mapping(tmp_path):
+    path = tmp_path / "data.json"
+    sample = {
+        "tools": json.dumps([{"name": "demo", "parameters": {}}]),
+        "answers": json.dumps([{"name": "demo", "arguments": {"n": 1}}]),
+    }
+    path.write_text(json.dumps([{**sample, "query": f"test {i}"} for i in range(3)]))
+    with path.open("a") as file:
+        file.write(" " * (17 * 1024**2))
+    progress = {}
+    result, stats = convert([path], Mapping(), "instruction_tuning", 4, threading.Event(), progress)
+    assert stats["accepted"] == 3
+    messages = result[0]["messages"]
+    assert json.loads(messages[0]["content"])["tools"][0]["name"] == "demo"
+    assert messages[1]["content"] == "test 0"
+    assert json.loads(messages[2]["content"])["tool_calls"][0]["arguments"] == {"n": 1}
+
+
+def test_streaming_json_boundaries_and_safe_errors():
+    from io import StringIO
+
+    from app.datasets.import_jobs import failure_reason
+    from app.datasets.preprocess import ConversionError, large_array
+
+    rows = [{"query": "한" * 70000}, {"answers": [1, 2]}]
+    assert list(large_array(StringIO(json.dumps(rows, ensure_ascii=False)))) == rows
+    for text in ("[{},]", "[{} {}", "[{}", "[] extra", "[private-data"):
+        with pytest.raises(ConversionError) as exc:
+            list(large_array(StringIO(text)))
+        assert "private-data" not in failure_reason(exc.value)
+    assert "private-data" not in failure_reason(ValueError("private-data"))

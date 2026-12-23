@@ -21,9 +21,12 @@ class Models:
                 await db.pool.fetchval("SELECT active_tag FROM mac_ai.model_settings WHERE singleton") or self.active
             )
 
-    async def provision(self, state, tag):
+    async def provision(self, state, tag, action="provision"):
         try:
             if tag not in await state.ollama.installed():
+                if action == "activate":
+                    self.job.update(phase="failed", error="설치된 모델을 찾지 못했습니다. 다시 다운로드하세요.")
+                    return
                 self.job.update(phase="downloading")
                 success = False
                 async with state.ollama.client.stream(
@@ -43,6 +46,9 @@ class Models:
                         self.job["progress"] = min(100, int(frame.get("completed", 0) * 100 / total)) if total else None
                 if not success:
                     raise ValueError("Pull did not finish")
+            if action == "download":
+                self.job.update(phase="downloaded", progress=None)
+                return
             self.job.update(phase="warming", progress=None)
             while state.gate.busy:
                 await asyncio.sleep(0.1)
@@ -79,15 +85,19 @@ async def settings(request: Request):
                 "SELECT tag,label,category,description,download_gb::float8,recommended_ram_gb,source_url FROM mac_ai.model_catalog ORDER BY sort_order,tag"
             )
         ]
+    available = True
     try:
         installed = await state.ollama.installed()
     except HTTPException:
         installed = []
+        available = False
     return {
         "active": state.models.active,
         "job": state.models.job,
         "catalog": catalog,
         "installed": installed,
+        "ollama_available": available,
+        "separate_download": True,
         "ram_gb": state.models.ram_gb,
     }
 
@@ -95,7 +105,13 @@ async def settings(request: Request):
 @router.post("/api/model-settings", status_code=202)
 async def select(request: Request):
     state = request.app.state
-    tag = (await request.json()).get("tag")
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Provide model settings")
+    tag = body.get("tag")
+    action = body.get("action", "provision")
+    if action not in ("provision", "download", "activate"):
+        raise HTTPException(400, "Invalid model action")
     if not isinstance(tag, str):
         raise HTTPException(400, "Provide a model tag")
     needed = await state.db.require().fetchval("SELECT recommended_ram_gb FROM mac_ai.model_catalog WHERE tag=$1", tag)
@@ -105,8 +121,8 @@ async def select(request: Request):
         raise HTTPException(422, "이 맥의 메모리 권장 범위를 넘는 모델입니다.")
     if state.models.background and not state.models.background.done():
         raise HTTPException(409, "다른 모델을 준비하는 중입니다.")
-    state.models.job = {"tag": tag, "phase": "checking", "progress": None, "error": None}
-    state.models.background = asyncio.create_task(state.models.provision(state, tag))
+    state.models.job = {"tag": tag, "action": action, "phase": "checking", "progress": None, "error": None}
+    state.models.background = asyncio.create_task(state.models.provision(state, tag, action))
     return {"status": "accepted"}
 
 

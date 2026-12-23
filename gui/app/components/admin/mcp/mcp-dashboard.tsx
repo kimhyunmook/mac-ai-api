@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useQueryDialog } from "../../../hooks/use-query-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "../../dialog";
 import { json, post } from "../../../hooks/api";
-import styles from "./mcp.module.css";
+import styles from "./css/mcp.module.css";
 
 type Server = { id: string; transport: "stdio" | "http"; endpoint: string | null; enabled: boolean; status: string; last_synced_at: string | null };
 type Tool = {
@@ -25,7 +26,8 @@ export function McpDashboard() {
   const cache = useQueryClient();
   const inventory = useQuery({ queryKey: query, queryFn: ({ signal }) => json<Inventory>("/api/mcp", { signal }),
     refetchInterval: 2500 });
-  const [selected, setSelected] = useState<string>();
+  const modal = useQueryDialog();
+  const selected = useSearchParams().get("tool");
   const tool = inventory.data?.tools.find((entry) => entry.name === selected);
   const update = useMutation({
     mutationFn: (payload: { action: "server" | "tool" | "sync" | "skill"; name: string; enabled?: boolean; skill?: string }) =>
@@ -60,7 +62,7 @@ export function McpDashboard() {
                   <label><input type="checkbox" aria-label={`${entry.mcp_name} 사용`} checked={entry.enabled}
                     disabled={update.isPending || (!entry.enabled && (!entry.available || entry.policy === "catalog"))}
                     onChange={(event) => update.mutate({ action: "tool", name: entry.name, enabled: event.target.checked })} /> 사용</label>
-                  <button type="button" onClick={() => { update.reset(); setSelected(entry.name); }}>스키마와 스킬</button>
+                  <button type="button" onClick={() => { update.reset(); modal.open({ tool: entry.name }); }}>스키마와 스킬</button>
                 </div>
               </div>
             ))}
@@ -77,7 +79,7 @@ export function McpDashboard() {
           </div>) : <p>기록된 실행이 없습니다.</p>}
         </div>
       </section>
-      <Dialog open={!!tool} title={tool?.mcp_name ?? "MCP 도구"} onClose={() => setSelected(undefined)}>
+      <Dialog open={!!tool} title={tool?.mcp_name ?? "MCP 도구"} onClose={() => modal.close({ tool: null })}>
         {tool && <div className={styles.detail}>
           <p>{tool.description}</p>
           {!!skills.length && <fieldset disabled={update.isPending || tool.policy === "catalog" || !tool.available}>

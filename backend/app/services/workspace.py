@@ -241,6 +241,8 @@ class Scope:
                     if isinstance(error, NotADirectoryError):
                         code = "NOT_A_DIRECTORY"
                         message = "Use a directory path from the listing, not a file."
+                    elif name == "create_directory" and isinstance(error, FileExistsError):
+                        code = "ALREADY_EXISTS"
                     elif isinstance(error, FileNotFoundError):
                         code = "PATH_NOT_FOUND"
                     elif (

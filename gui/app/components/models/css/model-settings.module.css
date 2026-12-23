@@ -1,0 +1,30 @@
+.settings { --stroke: var(--border); --quiet: var(--muted); --blue: var(--accent); font-size: .9rem; overflow-wrap: anywhere; }
+.settings > a { color: var(--muted); font-size: .84rem; }
+.settings > header, .catalog button > span:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.settings > header { margin: 18px 0 24px; }
+.settings h1 { font-size: clamp(1.6rem, 3vw, 2.1rem); }
+.settings header p { margin: 8px 0 0; color: var(--muted); }
+.settings > header button, .box button, .box a { padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; font-weight: 600; }
+.catalog, .box { display: grid; gap: 10px; }
+.catalog button { display: grid; gap: 7px; text-align: left; color: var(--muted); background: var(--surface); padding: 15px; border-radius: 12px; border: 1px solid var(--border); line-height: 1.5; font-size: .84rem; }
+.catalog button:hover:not(:disabled), .catalog button[aria-pressed=true] { border-color: var(--accent); }
+.catalog button[aria-pressed=true] { background: var(--accent-soft); }
+.catalog button[aria-pressed=true] strong::before { content: "✓ "; color: var(--accent); }
+.catalog strong { color: var(--text); font-size: .98rem; }
+.catalog b { font-size: .76rem; color: var(--accent); }
+.catalog small { font-size: .78rem; }
+.box { justify-items: start; gap: 16px; }
+.box span { color: var(--muted); }
+.box button, .box a[href="/"] { color: var(--action-text); background: var(--action); }
+.box a:not([href="/"]) { color: var(--accent); padding: 0; border: none; }
+.status { background: var(--accent-soft); color: var(--accent); padding: 14px 18px; border-radius: 10px; }
+.status progress { display: block; width: 100%; margin-top: 8px; accent-color: var(--accent); }
+.engines { margin-top: 24px; border-top: 1px solid var(--border); padding: 18px 0; }
+.engines summary { cursor: pointer; font-weight: 600; }
+.engines > button { width: min(260px, 100%); margin: 16px 0; }
+.tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.tools input[type=search] { flex: 1 1 180px; min-width: 0; font: inherit; border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: var(--surface); color: var(--text); }
+.tools label { display: flex; align-items: center; gap: 6px; font-size: .83rem; cursor: pointer; }
+.tools input[type=checkbox] { margin: 0; accent-color: var(--accent); }
+.catalog { max-height: min(48dvh, 520px); overflow: auto; scrollbar-width: thin; padding: 5px; margin: -5px; }
+.chosen { margin: 16px 0 0; font-size: .85rem; }

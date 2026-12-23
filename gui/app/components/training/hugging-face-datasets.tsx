@@ -1,22 +1,34 @@
 "use client";
 
-import Link from "next/link";
+import { QueryDetails } from "../query-details";
+import { useSearchParams } from "next/navigation";
+import { changeQuery, pageNumber } from "../../hooks/use-query-state";
+import { Select } from "../select";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Icon } from "../studio";
+import { CodeBlock } from "../code-block";
+import { Pagination } from "../pagination";
 import { Dialog } from "../dialog";
 import { ExternalLink } from "../external-link";
 import { trainingGet, trainingPost } from "../../training/data";
-import styles from "./hugging-face.module.css";
+import styles from "./css/hugging-face.module.css";
 
 type Summary = { id: string; downloads: number | null; likes: number | null; license: string | null; private: boolean; gated: boolean };
 type SourceFile = { path: string; size: number | null };
 type Details = Summary & { revision: string; files: SourceFile[]; files_truncated: boolean };
 type Split = { config: string; split: string };
-type Preview = { rows: { index: number; text: string; truncated: boolean }[]; next_offset: number | null };
+type Preview = { total: number | null; rows: { index: number; text: string; truncated: boolean }[]; next_offset: number | null };
 type Job = {
   id: string; repo: string; revision: string; license: string | null; status: string; bytes_downloaded: number;
   bytes_total: number | null; failure: string | null; dataset_id: string | null; dataset_version: number | null;
-  stats: { scanned?: number; accepted?: number; invalid?: number; duplicates?: number; filtered?: number; source?: { raw_saved?: boolean } } | null;
+  files?: SourceFile[];
+  config?: { category: string; max_rows: number; mapping?: { mode: string } };
+  finished_at?: string;
+  stats: {
+    diagnostic?: { stage: "download" | "preprocess" | "save"; type: string; http_status?: number };
+    file_index?: number; file_rows?: number; first_invalid?: string;
+    scanned?: number; accepted?: number; invalid?: number; duplicates?: number; filtered?: number; source?: { raw_saved?: boolean } } | null;
 };
 const labels: Record<string, string> = {
   queued: "대기", downloading: "다운로드 중", processing: "전처리 중", finalizing: "저장 중",
@@ -77,69 +89,119 @@ function ErrorNotice({ error, repo }: { error: Error | string | null; repo?: str
   </>;
 }
 
-export function HuggingFaceDatasets() {
+const searchSize = 8;
+const searchGroup = 5;
+const searchLimit = searchSize * searchGroup;
+const fileSize = 6;
+const jobSize = 5;
+
+type SelectDataset = (id: string, version: number) => void;
+
+export function HuggingFaceDatasets({ onSelect }: { onSelect: SelectDataset }) {
   const cache = useQueryClient();
-  const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("popular");
-  const [repo, setRepo] = useState("");
+  const params = useSearchParams();
+  const page = pageNumber(params.get("page"));
+  const jobPage = pageNumber(params.get("jobPage"));
+  const search = (params.get("q") ?? "").slice(0, 100);
+  const sort = ["downloads", "latest"].find(value => value === params.get("sort")) ?? "popular";
+  const repo = params.get("repo") ?? "";
+  const resetPreview = { filePage: null, previewPage: null, rows: null, split: null };
   const connection = useQuery({ queryKey: ["hugging-face", "status"], queryFn: ({ signal }) =>
-    get<{ token_configured: boolean; download_max_bytes: number }>("status", signal) });
-  const datasets = useQuery({ queryKey: ["hugging-face", "search", search, sort], queryFn: ({ signal }) =>
-    get<{ datasets: Summary[] }>("search", signal, { q: search, sort }), staleTime: 60_000 });
+    get<{ token_configured: boolean; download_max_bytes: number; stream_json_arrays?: boolean }>("status", signal) });
+  const group = Math.floor((page - 1) / searchGroup);
+  const offset = group * searchLimit;
+  const datasets = useQuery({ queryKey: ["hugging-face", "search", search, sort, offset, searchLimit], queryFn: ({ signal }) =>
+    get<{ datasets: Summary[]; has_more: boolean; capped: boolean }>("search", signal,
+      { q: search, sort, offset: String(offset), limit: String(searchLimit) }), staleTime: 60_000 });
+  const firstRow = (page - 1) * searchSize - offset;
+  const results = datasets.data?.datasets.slice(firstRow, firstRow + searchSize);
+  const lastPage = group * searchGroup + Math.ceil((datasets.data?.datasets.length ?? 0) / searchSize);
   const details = useQuery({ queryKey: ["hugging-face", "dataset", repo], enabled: !!repo, queryFn: ({ signal }) =>
     get<Details>("dataset", signal, { repo }) });
-  const refreshJobs = () => cache.invalidateQueries({ queryKey: jobKey });
+  const refreshJobs = () => {
+    if (jobPage !== 1) changeQuery({ jobPage: 1 }, true);
+    return cache.invalidateQueries({ queryKey: jobKey });
+  };
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const next = draft.trim();
-    setSearch(next);
-    if (/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(next)) setRepo(next);
+    const next = String(new FormData(event.currentTarget).get("q") ?? "").trim();
+    const direct = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(next);
+    changeQuery({ q: next || null, page: 1, repo: direct ? next : null, ...resetPreview });
   }
 
   return (
-    <>
-      <p className={styles.muted}>{connection.data
-        ? `서버 토큰 ${connection.data.token_configured ? "설정됨" : "미설정"} · 작업당 다운로드 한도 ${size(connection.data.download_max_bytes)}`
-        : "Hugging Face 연결 설정 확인 중…"}</p>
+    <div className={styles.page}>
+      <div className={styles.status}>
+          {connection.data ? <>
+            <span>서버 토큰 {connection.data.token_configured ? "설정됨" : "미설정"}</span>
+            <span>작업당 최대 {size(connection.data.download_max_bytes)}</span>
+          </> : connection.isPending ? "연결 설정 확인 중…" : "연결 설정 확인 실패"}
+      </div>
       <ErrorNotice error={connection.error} />
+      {connection.data && !connection.data.stream_json_arrays && (
+        <p className={styles.serverNotice} role="status">
+          현재 Python 서버는 16 MiB를 넘는 JSON 배열을 처리할 수 없습니다.
+          대용량 파일을 가져오기 전에 Mac AI를 완전히 종료한 뒤 다시 실행해 주세요.
+        </p>
+      )}
       <div className={styles.grid}>
         <section className={styles.panel} aria-labelledby="hf-search">
-          <h2 id="hf-search">데이터셋 검색</h2>
-          <form className={styles.actions} onSubmit={submit}>
-            <label>검색어 또는 데이터셋 ID<input value={draft} maxLength={100} onChange={(event) => setDraft(event.target.value)} /></label>
-            <label>정렬<select value={sort} onChange={(event) => setSort(event.target.value)}>
-              <option value="popular">인기순</option><option value="downloads">다운로드순</option><option value="latest">최신순</option>
-            </select></label>
-            <button type="submit">검색</button>
+          <div className={styles.subhead}><h2 id="hf-search">{search ? "검색 결과" : "데이터셋 목록"}</h2>
+            <small className={styles.muted} aria-live="polite">{page}페이지{results?.length ? ` · ${offset + firstRow + 1}–${offset + firstRow + results.length}번째` : ""}</small>
+          </div>
+          <form className={styles.searchBar} role="search" aria-label="데이터셋 검색" onSubmit={submit}>
+            <label className={styles.searchField}>
+              검색어 또는 데이터셋 ID
+              <span>
+                <Icon name="search" size={17} />
+                <input type="search" name="q" placeholder="예: korean 또는 조직/데이터셋"
+                  key={search} defaultValue={search} maxLength={100} />
+              </span>
+            </label>
+            <Select label="검색 정렬" value={sort} onValueChange={value => changeQuery({ sort: value, page: 1 })}
+              options={[
+                { value: "popular", label: "인기순" },
+                { value: "downloads", label: "다운로드순" },
+                { value: "latest", label: "최신순" },
+              ]} />
+            <button className={styles.primary} type="submit">검색</button>
           </form>
+          <Pagination label="데이터셋 목록 페이지" page={page} lastKnownPage={lastPage} groupSize={searchGroup} showSinglePage
+            hasNext={page < lastPage || !!datasets.data?.has_more} onPageChange={page => changeQuery({ page })} />
           <ErrorNotice error={datasets.error} />
           {datasets.isPending && <p role="status">검색 중…</p>}
-          {!!datasets.data && !datasets.data.datasets.length && <p>검색 결과가 없습니다.</p>}
-          <ul className={styles.results}>
-            {datasets.data?.datasets.map((row) => <li key={row.id}>
-              <button type="button" aria-pressed={repo === row.id} onClick={() => setRepo(row.id)}>
+          {results && !results.length && <p>검색 결과가 없습니다.</p>}
+          <ul className={styles.results} key={page}>
+            {results?.map((row) => <li key={row.id}>
+              <button type="button" aria-pressed={repo === row.id} onClick={() => changeQuery({ repo: row.id, ...resetPreview })}>
                 <strong>{row.id}</strong>
                 <small>{row.license ?? "라이선스 미확인"}{row.gated && " · 접근 제한"}
+                  {row.likes !== null && ` · 좋아요 ${formatter.format(row.likes)}`}
                   {row.downloads !== null && ` · 다운로드 ${row.downloads.toLocaleString("ko-KR")}`}</small>
               </button>
             </li>)}
           </ul>
+          {datasets.data?.capped && <p className={styles.muted}>더 많은 결과는 검색어를 좁혀 확인하세요.</p>}
         </section>
-        {!repo ? <section className={styles.panel}><h2>데이터셋 상세</h2><p>검색 결과에서 데이터셋을 선택하세요.</p></section>
+        {!repo ? <section className={styles.panel}><div className={styles.empty}>
+          <Icon name="database" size={32} /><h2>데이터셋을 선택하세요</h2>
+          <p>라이선스와 샘플을 확인한 뒤 학습에 사용할 파일을 선택할 수 있습니다.</p>
+        </div></section>
           : details.data ? <DatasetDetails key={details.data.id + details.data.revision} data={details.data} refreshJobs={refreshJobs} />
           : <section className={styles.panel}><h2>{repo}</h2>
             {details.isPending && <p role="status">파일 목록을 불러오는 중…</p>}
           <ErrorNotice error={details.error} repo={repo} />
           </section>}
       </div>
-      <Jobs />
-    </>
+      <Jobs page={jobPage} change={jobPage => changeQuery({ jobPage })} onSelect={onSelect} />
+    </div>
   );
 }
 
 function DatasetDetails({ data, refreshJobs }: { data: Details; refreshJobs: () => Promise<void> }) {
+  const page = pageNumber(useSearchParams().get("filePage"));
+  const files = data.files.slice((page - 1) * fileSize, page * fileSize);
   const [selected, setSelected] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [started, setStarted] = useState(false);
@@ -174,38 +236,45 @@ function DatasetDetails({ data, refreshJobs }: { data: Details; refreshJobs: () 
       </dl>
       <ExternalLink className={styles.externalLink} href={`https://huggingface.co/datasets/${data.id}`}>Hugging Face에서 라이선스·이용 조건 보기 ↗</ExternalLink>
       <DatasetPreview repo={data.id} />
-      <div className={styles.subhead}><h3>원본 파일</h3>
-        {data.files.length > 0 && data.files.length <= 30 && <button type="button" onClick={() =>
-          setSelected(selected.length === data.files.length ? [] : data.files.map((file) => file.path))}>
-          {selected.length === data.files.length ? "선택 해제" : "전체 선택"}
+      <div className={styles.subhead}><h3>원본 파일 · {data.files.length}개{data.files_truncated && " 이상"}</h3>
+        {selected.length < data.files.length && data.files.length <= 30 && <button type="button" onClick={() =>
+          setSelected(data.files.map((file) => file.path))}>
+          전체 선택
         </button>}
       </div>
       {data.files_truncated && <p className={styles.muted}>파일 목록의 일부를 표시합니다.</p>}
       {!data.files.length && <p>지원하는 JSON, JSONL, CSV, Parquet 파일이 없습니다.</p>}
-      <div className={styles.fileList}>
-        {data.files.map((file) => <label key={file.path}>
+      <div className={styles.fileList} key={page}>
+        {files.map((file) => <label key={file.path}>
           <input type="checkbox" checked={selected.includes(file.path)}
             disabled={selected.length >= 30 && !selected.includes(file.path)}
             onChange={(event) => setSelected((prior) => event.target.checked ? [...prior, file.path] : prior.filter((path) => path !== file.path))} />
           <code>{file.path}</code><small>{size(file.size)}</small>
         </label>)}
       </div>
+      <Pagination label="원본 파일 페이지" page={page} lastKnownPage={Math.ceil(data.files.length / fileSize)}
+        hasNext={page * fileSize < data.files.length} onPageChange={filePage => changeQuery({ filePage })} />
       <div className={styles.actions}>
         <button type="button" className={styles.primary} disabled={!selected.length} onClick={() => { start.reset(); setStarted(false); setOpen(true); }}>
           가져오기 설정 · {selected.length}/30
         </button>
+        {selected.length > 0 && <button type="button" onClick={() => setSelected([])}>모두 해제</button>}
         {started && <p role="status">작업을 등록했습니다. 아래 목록에서 진행 상태를 확인할 수 있습니다.</p>}
       </div>
       <Dialog open={open} title="Hugging Face 데이터셋 가져오기" busy={start.isPending} onClose={() => setOpen(false)}>
         {open && <form onSubmit={submit} className={styles.dialogForm}>
           <label>학습 데이터셋 이름<input name="name" defaultValue={data.id} required maxLength={200} /></label>
           <div className={styles.formGrid}>
-            <label>데이터 유형<select name="category">{categories.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+            <label>데이터 유형<Select label="데이터 유형" name="category"
+              options={categories.map(([value, label]) => ({ value, label }))} /></label>
             <label>최대 변환 행 수<input type="number" name="max_rows" min={3} max={10000} defaultValue={1000} required /></label>
           </div>
           <details><summary>컬럼 매핑 및 필터</summary>
             <div className={styles.formGrid}>
-              <label>형식<select name="mode"><option value="auto">자동</option><option value="messages">대화 컬럼</option><option value="pair">질의·응답</option></select></label>
+              <label>형식<Select label="형식" name="mode" options={[
+                { value: "auto", label: "자동" }, { value: "messages", label: "대화 컬럼" },
+                { value: "pair", label: "질의·응답" },
+              ]} /></label>
               {([["messages", "대화", "messages"], ["prompt", "질의", "instruction"], ["context", "추가 입력", "input"],
                 ["answer", "응답", "output"], ["tools", "도구 스키마", "tools"], ["filter_column", "필터 컬럼", ""],
                 ["contains", "포함할 문자열", ""]] as const).map(([name, label, value]) =>
@@ -225,12 +294,14 @@ function DatasetDetails({ data, refreshJobs }: { data: Details; refreshJobs: () 
 }
 
 function DatasetPreview({ repo }: { repo: string }) {
-  const [selection, setSelection] = useState(0);
-  const [offset, setOffset] = useState(0);
+  const params = useSearchParams();
+  const requestedSplit = pageNumber(params.get("split")) - 1;
+  const offset = (pageNumber(params.get("previewPage")) - 1) * 8;
   const splits = useQuery({
     queryKey: ["hugging-face", "splits", repo],
     queryFn: ({ signal }) => get<{ splits: Split[]; pending: boolean; failed: boolean }>("splits", signal, { repo }), retry: false,
   });
+  const selection = splits.data?.splits[requestedSplit] ? requestedSplit : 0;
   const activeSplit = splits.data?.splits[selection];
   const preview = useQuery({
     queryKey: ["hugging-face", "preview", repo, activeSplit?.config, activeSplit?.split, offset],
@@ -247,31 +318,74 @@ function DatasetPreview({ repo }: { repo: string }) {
       {splits.data && !splits.data.splits.length && <p className={styles.muted}>{splits.data.pending
         ? "Dataset Viewer가 이 데이터셋을 준비 중입니다." : "이 데이터셋의 Viewer 미리보기를 사용할 수 없습니다."}</p>}
       {activeSplit && <>
-        <label>Config · Split<select value={selection} onChange={(event) => { setSelection(Number(event.target.value)); setOffset(0); }}>
-          {splits.data?.splits.map((item, index) => <option key={`${item.config}/${item.split}`} value={index}>{item.config} · {item.split}</option>)}
-        </select></label>
+        <label>Config · Split<Select label="Config · Split" value={String(selection)}
+          onValueChange={value => changeQuery({ split: Number(value) + 1, previewPage: 1, rows: null })}
+          options={(splits.data?.splits ?? []).map((item, index) => ({
+            value: String(index), label: `${item.config} · ${item.split}`,
+          }))} /></label>
         {preview.isPending && <p role="status">행을 불러오는 중…</p>}
         <div className={styles.previewRows}>
-          {preview.data?.rows.map((row, index) => <details key={row.index ?? index}>
-            <summary>행 {(row.index ?? offset + index) + 1}{row.truncated ? " · 일부 표시" : ""}</summary>
+          {preview.data?.rows.map((row, index) => <QueryDetails key={row.index ?? index} name="rows" id={String(row.index ?? offset + index)}
+            summary={<>행 {(row.index ?? offset + index) + 1}{row.truncated ? " · 일부 표시" : ""}</>}>
             <pre>{row.text}</pre>
-          </details>)}
+          </QueryDetails>)}
         </div>
-        {!!preview.data && <div className={styles.actions}>
-          <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 8))}>이전</button>
-          <button type="button" disabled={preview.data.next_offset === null} onClick={() => {
-            if (preview.data?.next_offset != null) setOffset(preview.data.next_offset);
-          }}>다음</button>
-        </div>}
+        <Pagination label="샘플 행 페이지" page={Math.floor(offset / 8) + 1}
+          hasNext={preview.data?.next_offset != null}
+          lastKnownPage={preview.data?.total && preview.data.next_offset != null ? Math.ceil(Math.min(preview.data.total, 250008) / 8) : undefined}
+          onPageChange={previewPage => changeQuery({ previewPage, rows: null })} />
       </>}
     </div>
   );
 }
 
-function Jobs() {
+const stageLabels = { download: "다운로드", preprocess: "전처리", save: "저장" };
+
+function ImportLog({ job }: { job: Job }) {
+  const title = job.failure ? "상세 오류 로그" : "작업 로그";
+  const stats = job.stats;
+  const diagnostic = stats?.diagnostic;
+  const file = job.files?.[stats?.file_index ?? 0];
+  const legacySizeLimit = !diagnostic && job.failure?.startsWith("데이터 파일을 읽거나 변환하지 못했습니다") &&
+    job.files?.length === 1 && file?.path.toLowerCase().endsWith(".json") &&
+    file.size != null && file.size > 16 * 1024 ** 2 && job.bytes_downloaded === file.size;
+  const lines = [
+    `[JOB] ${job.id}`,
+    job.finished_at && `[END] ${new Date(job.finished_at).toLocaleString("ko-KR")}`,
+    `[SOURCE] ${job.repo} @ ${job.revision}`,
+    file && (job.files?.length === 1 || stats?.file_index != null) && `[FILE] ${file.path} (${size(file.size)})`,
+    `[DOWNLOAD] ${size(job.bytes_downloaded)} / ${size(job.bytes_total)}`,
+    job.config && `[CONFIG] ${job.config.category} · ${job.config.mapping?.mode ?? "auto"} · 최대 ${job.config.max_rows}행`,
+    diagnostic && `[STAGE] ${stageLabels[diagnostic.stage]} · ${diagnostic.type}${diagnostic.http_status ? " HTTP " + diagnostic.http_status : ""}`,
+    stats?.file_rows != null && `[READ] 현재 파일에서 읽은 행 ${stats.file_rows}개`,
+    stats?.scanned != null && `[ROWS] 검사 ${stats.scanned} · 통과 ${stats.accepted} · 제외 ${stats.invalid} · 중복 ${stats.duplicates} · 필터 ${stats.filtered}`,
+    stats?.first_invalid && `[WARN] 첫 검증 제외 행 ${stats.first_invalid}`,
+    job.failure ? `[ERROR] ${job.failure}` : `[OK] ${labels[job.status]} · ${job.dataset_version ? "데이터셋 v" + job.dataset_version : "원본 보관"}`,
+    legacySizeLimit && "[INFO] 이 파일은 이전 버전의 JSON 크기 제한(16 MiB)을 초과했습니다. 대용량 JSON을 지원하는 서버에서 다시 시도해 주세요.",
+    job.failure && !diagnostic && "[INFO] 이 작업에는 상세 예외 기록이 없습니다.",
+  ].filter((line): line is string => typeof line === "string" && line.length > 0);
+
+  return (
+    <QueryDetails name="logs" id={job.id} className={styles.failureLog}
+      summary={<><span aria-hidden="true">›_</span> {title}</>}>
+      <CodeBlock title="huggingface-import.log" scrollable>
+        <code>{lines.map((line, index) => {
+          const end = line.indexOf("]") + 1;
+          const tag = line.slice(1, end - 1);
+          return <span className={styles.logLine} key={index} data-tag={tag}>
+            <b>{line.slice(0, end)}</b>{line.slice(end)}{index < lines.length - 1 && "\n"}
+          </span>;
+        })}</code>
+      </CodeBlock>
+    </QueryDetails>
+  );
+}
+
+function Jobs({ page, change, onSelect }: { page: number; change: (page: number) => void; onSelect: SelectDataset }) {
   const cache = useQueryClient();
   const jobs = useQuery({
-    queryKey: jobKey, queryFn: ({ signal }) => get<{ jobs: Job[] }>("jobs", signal),
+    queryKey: [...jobKey, page], queryFn: ({ signal }) => get<{ jobs: Job[]; has_more: boolean }>("jobs", signal,
+      { offset: String((page - 1) * jobSize), limit: String(jobSize) }),
     refetchInterval: (query) => query.state.data?.jobs.some((job) => active.has(job.status)) ? 1600 : false,
   });
   const action = useMutation({ mutationFn: ({ id, operation }: { id: string; operation: "cancel" | "retry" }) =>
@@ -283,27 +397,31 @@ function Jobs() {
       <div className={styles.subhead}><h2 id="hf-jobs">다운로드 및 전처리 작업</h2>
         <button type="button" disabled={jobs.isFetching} onClick={() => void jobs.refetch()}>새로고침</button></div>
       <ErrorNotice error={jobs.error ?? action.error} />
+      {jobs.isPending && <p role="status">작업 목록을 불러오는 중…</p>}
       {jobs.data && !jobs.data.jobs.length && <p>등록된 작업이 없습니다.</p>}
       <ul className={styles.jobs}>
         {jobs.data?.jobs.map((job) => <li key={job.id}>
-          <div className={styles.subhead}><strong>{job.repo}</strong><span>{labels[job.status] ?? job.status}</span></div>
+          <div className={styles.subhead}><strong>{job.repo}</strong><span className={styles.badge} data-status={job.status}>{labels[job.status] ?? job.status}</span></div>
           <p className={styles.muted}>{job.revision.slice(0, 12)} · {job.license ?? "라이선스 미확인"} · {size(job.bytes_downloaded)}
             {job.bytes_total != null && ` / ${size(job.bytes_total)}`}{job.stats?.source?.raw_saved && " · 원본 보관"}</p>
           {job.status === "downloading" && (job.bytes_total ? <progress aria-label="다운로드 진행" max={job.bytes_total} value={job.bytes_downloaded} />
             : <progress aria-label="크기를 확인할 수 없는 다운로드 진행" />)}
-          {job.stats?.accepted != null && <p>등록 {job.stats.accepted}행 · 중복 {job.stats.duplicates} · 검증 제외 {job.stats.invalid} · 필터 제외 {job.stats.filtered}</p>}
+          {job.status === "succeeded" && job.stats?.accepted != null && <p>등록 {job.stats.accepted}행 · 중복 {job.stats.duplicates} · 검증 제외 {job.stats.invalid} · 필터 제외 {job.stats.filtered}</p>}
           {job.failure && <ErrorNotice error={job.failure} repo={job.repo} />}
+          {(job.failure || job.status === "succeeded") && <ImportLog job={job} />}
           <div className={styles.actions}>
             {active.has(job.status) && job.status !== "finalizing" && <button type="button" disabled={action.isPending}
               onClick={() => action.mutate({ id: job.id, operation: "cancel" })}>취소</button>}
             {retryable.has(job.status) && <button type="button" disabled={action.isPending}
               onClick={() => action.mutate({ id: job.id, operation: "retry" })}>다시 시도</button>}
-            {job.dataset_id && <Link href={"/training?" + new URLSearchParams({
-              dataset: job.dataset_id, version: String(job.dataset_version ?? 1),
-            })} prefetch={false}>이 데이터로 학습 설정 →</Link>}
+            {job.status === "succeeded" && job.dataset_id && job.dataset_version != null &&
+              <button type="button" className={styles.primary} onClick={() => {
+                if (job.dataset_id && job.dataset_version != null) onSelect(job.dataset_id, job.dataset_version);
+              }}>이 데이터셋 사용 · v{job.dataset_version} →</button>}
           </div>
         </li>)}
       </ul>
+      <Pagination label="작업 이력 페이지" page={page} hasNext={!!jobs.data?.has_more} onPageChange={change} />
     </section>
   );
 }

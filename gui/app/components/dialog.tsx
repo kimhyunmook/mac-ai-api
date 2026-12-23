@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import styles from "./dialog.module.css";
+import styles from "./css/dialog.module.css";
 
 export function Dialog({ open, title, onClose, busy = false, children }: {
   open: boolean;

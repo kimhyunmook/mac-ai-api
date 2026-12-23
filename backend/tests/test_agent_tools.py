@@ -10,6 +10,7 @@ from app.runtime.run_state import RunState
 from app.runtime.schemas import AgentRequest
 from app.runtime.tools import ToolExecutor
 from app.services.agent_task import Task
+from app.services.file_requests import literal_directory
 from app.services.workspace import Workspace
 
 KEY = "test-key-" + "x" * 32
@@ -25,6 +26,56 @@ def project(tmp_path):
     finally:
         scope.close()
         workspace.close()
+
+
+@pytest.mark.parametrize(
+    "prompt, path",
+    [
+        ("test 폴더 생성", "test"),
+        ("test 폴더를 생성해 주세요.", "test"),
+        ("`새 폴더` 만들어 줘", None),
+        ("'새 작업' 디렉터리 만들어줘", "새 작업"),
+        ("create a directory named Test", "Test"),
+        ("test 폴더 생성 방법 알려줘", None),
+        ("test 폴더 생성하지 마", None),
+        ("test 폴더 생성?", None),
+        ("test 폴더 목록 보여줘", None),
+        ("test 폴더 생성 후 파일 작성", None),
+        ("새 폴더 생성", None),
+    ],
+)
+def test_literal_directory(prompt, path):
+    assert literal_directory(prompt) == path
+
+
+async def test_folder_creation_without_model_routing(project):
+    root, scope = project
+    runtime = AgentRuntime(Settings(ai_api_key=KEY), None, Skills(None))
+
+    async def request(prompt, selected=scope):
+        body = AgentRequest(messages=[{"role": "user", "content": prompt}], auto_skill=True, num_ctx=65536)
+        return await runtime.run(body, "gemma4:e4b", selected)
+
+    denied = await request("test 폴더 생성", None)
+    assert denied["execution"]["attempted"] == 0 and not (root / "test").exists()
+    result = await request("test 폴더 생성")
+    assert result["task"]["kind"] == "modify_files"
+    assert [e["name"] for e in result["tool_events"]] == ["create_directory"]
+    assert result["execution"]["completed"] == 1 and (root / "test").is_dir()
+    assert result["execution"]["actions"][0]["verified"]
+    nested = await request("test/하위 폴더 만들어줘")
+    assert nested["execution"]["completed"] == 1 and (root / "test/하위").is_dir()
+    for path, code in [
+        ("test", "ALREADY_EXISTS"),
+        ("missing/test", "PATH_NOT_FOUND"),
+        ("../escape", "ACCESS_DENIED"),
+        ("/test", "ACCESS_DENIED"),
+        (".git/test", "ACCESS_DENIED"),
+    ]:
+        result = await request(f"{path} 폴더 생성")
+        assert result["execution"]["status"] == "failed"
+        assert result["execution"]["actions"][0]["code"] == code
+    assert (root / "test/하위").is_dir()
 
 
 def test_directory_search_and_read_pagination(project):

@@ -1,10 +1,13 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { changeQuery, useQueryDialog } from "../../hooks/use-query-state";
+import { Select } from "../select";
 import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Dialog } from "../dialog";
 import { datasetPayload, trainingPost, type Dataset } from "../../training/data";
-import styles from "./training.module.css";
+import styles from "./css/training.module.css";
 
 type Mode = "new" | "version";
 type Upload = { file: File; name: string; datasetId?: string };
@@ -15,7 +18,11 @@ export function DatasetImport({ datasets, selectedId, onSaved }: {
   selectedId: string;
   onSaved: (id: string, version: number) => void;
 }) {
-  const [mode, setMode] = useState<Mode | null>(null);
+  const params = useSearchParams();
+  const modal = useQueryDialog();
+  const upload = params.get("upload");
+  const mode = params.get("step") === "dataset" && (upload === "new" || upload === "version") ? upload : null;
+  const [targetId, setTargetId] = useState("");
   const [result, setResult] = useState<string>();
   const save = useMutation({
     mutationFn: async ({ file, name, datasetId }: Upload) => {
@@ -24,7 +31,7 @@ export function DatasetImport({ datasets, selectedId, onSaved }: {
       return trainingPost<Registration>("datasets", { ...payload, name });
     },
     onSuccess: (saved) => {
-      setMode(null);
+      changeQuery({ upload: null }, true);
       setResult(saved.duplicate_version ? `같은 데이터가 버전 ${saved.version}에 이미 있습니다.` : `버전 ${saved.version}을 등록했습니다.`);
       onSaved(saved.id, saved.version);
     },
@@ -33,7 +40,8 @@ export function DatasetImport({ datasets, selectedId, onSaved }: {
   function open(next: Mode) {
     save.reset();
     setResult(undefined);
-    setMode(next);
+    setTargetId(selectedId);
+    modal.open({ upload: next, step: "dataset" });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -55,24 +63,25 @@ export function DatasetImport({ datasets, selectedId, onSaved }: {
       </div>
       {result && <p role="status" className={styles.feedback}>{result}</p>}
       <Dialog open={mode !== null} title={mode === "version" ? "학습 데이터 등록" : "데이터셋 등록"}
-        busy={save.isPending} onClose={() => setMode(null)}>
+        busy={save.isPending} onClose={() => modal.close({ upload: null })}>
         {mode && <form key={mode} onSubmit={submit} className={styles.stack}>
           <fieldset className={styles.formFields} disabled={save.isPending}>
             {mode === "new"
               ? <label>데이터셋 이름<input name="datasetName" required maxLength={200} placeholder="예: 한국어 질의응답"
                 onChange={(event) => event.target.setCustomValidity(event.target.value && !event.target.value.trim() ? "데이터셋 이름을 입력해 주세요." : "")} /></label>
-              : <label>대상 데이터셋<select name="datasetId" defaultValue={selectedId || ""} required>
-                <option value="">{datasets.length ? "데이터셋 선택" : "먼저 데이터셋을 등록해 주세요"}</option>
-                {datasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
-              </select></label>}
+              : <label>대상 데이터셋<Select label="대상 데이터셋" name="datasetId" value={targetId}
+                onValueChange={setTargetId} required options={[
+                  { value: "", label: datasets.length ? "데이터셋 선택" : "먼저 데이터셋을 등록해 주세요" },
+                  ...datasets.map(item => ({ value: item.id, label: item.name })),
+                ]} /></label>}
             <label>대화 데이터 파일<input name="datasetFile" type="file" accept=".jsonl,.json,application/json" required /></label>
             <p className={styles.muted}>{mode === "version" ? "선택한 데이터셋의 새 버전으로 등록합니다. " : ""}
               messages JSONL 또는 대화 배열·분리 데이터를 담은 JSON을 선택하세요.</p>
           </fieldset>
           {save.error && <p role="alert" className={styles.error}>{save.error.message}</p>}
           <div className={styles.dialogActions}>
-            <button type="button" className={styles.button} onClick={() => setMode(null)} disabled={save.isPending}>취소</button>
-            <button className={styles.primary} type="submit" disabled={save.isPending || (mode === "version" && !datasets.length)}>
+            <button type="button" className={styles.button} onClick={() => modal.close({ upload: null })} disabled={save.isPending}>취소</button>
+            <button className={styles.primary} type="submit" disabled={save.isPending || (mode === "version" && !datasets.some(item => item.id === targetId))}>
               {save.isPending ? "등록 중…" : "등록"}
             </button>
           </div>

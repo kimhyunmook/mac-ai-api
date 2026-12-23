@@ -4,7 +4,7 @@ import {
   useEffect, useId, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode,
 } from "react";
-import styles from "./resizable-sidebar.module.css";
+import styles from "./css/resizable-sidebar.module.css";
 
 const minimumWidth = 160;
 const maximumWidth = 480;

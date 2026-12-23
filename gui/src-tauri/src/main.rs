@@ -226,12 +226,18 @@ fn main() {
                     }
                     std::thread::sleep(Duration::from_millis(200));
                 }
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+                let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
                     .title("Mac AI")
                     .inner_size(1200.0, 820.0)
                     .min_inner_size(720.0, 540.0)
                     .on_navigation(move |target| target.origin().ascii_serialization() == url)
                     .build()?;
+                #[cfg(target_os = "macos")]
+                _window.with_webview(|view| {
+                    // Tauri supplies the live WKWebView on the main thread.
+                    let webview = view.inner().cast::<objc2_web_kit::WKWebView>();
+                    unsafe { (*webview).setAllowsBackForwardNavigationGestures(true) };
+                })?;
                 Ok(())
             })();
             if result.is_err() {

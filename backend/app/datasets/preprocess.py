@@ -33,6 +33,61 @@ class Mapping(BaseModel):
     contains: str = Field(default="", max_length=200)
 
 
+class ConversionError(ValueError):
+    """Only fixed diagnostic messages safe to return to the local UI."""
+
+
+def large_array(file):
+    # Keep one incomplete value and one read buffer. Stop as soon as convert reaches its limit.
+    decoder = json.JSONDecoder()
+    chunk = 64 * 1024
+    buffer = ""
+    eof = False
+
+    def fill():
+        nonlocal buffer, eof
+        part = file.read(chunk)
+        eof = not part
+        buffer += part
+
+    def peek():
+        nonlocal buffer
+        buffer = buffer.lstrip(" \t\r\n")
+        while not buffer and not eof:
+            fill()
+            buffer = buffer.lstrip(" \t\r\n")
+        return buffer[:1]
+
+    if peek() != "[":
+        raise ConversionError("16 MiB를 넘는 JSON은 최상위 배열 또는 JSONL로 변환해 주세요.")
+    buffer = buffer[1:]
+    first = True
+    while peek() != "]":
+        if not first:
+            if peek() != ",":
+                raise ConversionError("JSON 배열에서 행 사이의 쉼표 또는 닫는 괄호가 누락되었습니다.")
+            buffer = buffer[1:]
+            peek()
+        first = False
+        while True:
+            try:
+                row, end = decoder.raw_decode(buffer)
+            except json.JSONDecodeError as error:
+                if eof:
+                    raise ConversionError(f"JSON 행 구문 오류 (행 내 문자 {error.pos + 1})") from None
+            else:
+                if end < len(buffer) or eof:
+                    buffer = buffer[end:]
+                    yield row
+                    break
+            if len(buffer) >= 1024 * 1024:
+                raise ConversionError("JSON 행이 1 Mi 문자를 넘거나 구문이 올바르지 않습니다.")
+            fill()
+    buffer = buffer[1:]
+    if peek():
+        raise ConversionError("JSON 배열 뒤에 추가 데이터가 있습니다.")
+
+
 def rows(path: Path):
     match path.suffix:
         case ".jsonl":
@@ -52,19 +107,19 @@ def rows(path: Path):
                         yield None
         case ".json":
             if path.stat().st_size > 16 * 1024**2:
-                raise ValueError(
-                    "단일 JSON 배열은 16 MiB까지 지원합니다. 큰 파일은 JSONL 또는 Parquet를 선택해 주세요."
-                )
+                with path.open(encoding="utf-8-sig") as file:
+                    yield from large_array(file)
+                return
             try:
                 data = json.loads(path.read_text(encoding="utf-8-sig"))
-            except ValueError as error:
-                raise ValueError("원본 JSON 형식이 올바르지 않습니다.") from error
+            except json.JSONDecodeError as error:
+                raise ConversionError(f"JSON 구문 오류 ({error.lineno}행 {error.colno}열)") from None
             if isinstance(data, dict):
                 data = next(
                     (data[key] for key in ("rows", "data", "examples") if isinstance(data.get(key), list)), None
                 )
             if not isinstance(data, list):
-                raise ValueError("JSON 원본에 행 배열이 필요합니다.")
+                raise ConversionError("JSON 원본에 행 배열이 필요합니다.")
             yield from data
         case ".csv":
             with path.open(encoding="utf-8-sig", newline="") as file:
@@ -123,6 +178,11 @@ def normalize(row, rules, category):
                 prompt = row.get("prompt", row.get("question"))
             if answer is None:
                 answer = row.get("response", row.get("answer", row.get("completion")))
+            # xLAM-style rows store both answers and tool schemas as JSON strings.
+            if prompt is None and answer is None and row.get(rules.tools) and "answers" in row and "query" in row:
+                prompt = row["query"]
+                answer = encode(tool_calls(row["answers"]))
+                structured = True
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Missing prompt")
         if isinstance(context, str) and context.strip():
@@ -162,19 +222,26 @@ def normalize(row, rules, category):
     return {"messages": messages}
 
 
-def convert(files, rules, category, limit, cancelled):
+def convert(files, rules, category, limit, cancelled, progress=None):
     accepted = []
     seen = set()
     used = 0
     stats = {"scanned": 0, "invalid": 0, "duplicates": 0, "filtered": 0, "accepted": 0}
-    for path in files:
+    if progress is not None:
+        progress.update(stats)
+        stats = progress
+    for index, path in enumerate(files):
+        if progress is not None:
+            progress.update(file_index=index, file_rows=0)
         with closing(rows(path)) as records:
             for row in records:
                 if cancelled.is_set():
                     raise InterruptedError
+                if progress is not None:
+                    progress["file_rows"] += 1
                 stats["scanned"] += 1
                 if stats["scanned"] > 250_000:
-                    raise ValueError("전처리 범위에 유효한 데이터가 충분하지 않습니다. 파일이나 필터를 좁혀 주세요.")
+                    raise ConversionError("전처리 범위에 유효한 데이터가 충분하지 않습니다. 파일이나 필터를 좁혀 주세요.")
                 if not isinstance(row, dict):
                     stats["invalid"] += 1
                     continue
@@ -189,12 +256,17 @@ def convert(files, rules, category, limit, cancelled):
                     if digest in seen:
                         stats["duplicates"] += 1
                         continue
-                except (ValueError, TypeError, KeyError, RecursionError):
+                except (ValueError, TypeError, KeyError, RecursionError) as error:
+                    if progress is not None and "first_invalid" not in progress:
+                        reasons = {"Missing prompt", "Unsupported message", "Invalid messages", "Invalid tool calls",
+                                   "Invalid tool name", "Invalid tool arguments", "Invalid tool schema"}
+                        reason = str(error) if str(error) in reasons else type(error).__name__
+                        progress["first_invalid"] = f"#{stats['scanned']} {reason}"
                     stats["invalid"] += 1
                     continue
                 used += len(encode(item).encode())
                 if used > 32 * 1024**2:
-                    raise ValueError("변환된 데이터가 32 MiB를 초과합니다. 최대 행 수를 줄여 주세요.")
+                    raise ConversionError("변환된 데이터가 32 MiB를 초과합니다. 최대 행 수를 줄여 주세요.")
                 seen.add(digest)
                 accepted.append(item)
                 stats["accepted"] += 1

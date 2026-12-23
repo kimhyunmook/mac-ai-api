@@ -66,10 +66,3 @@ export function setTrainingNotice(id: NoticeId, visible: boolean) {
   }
   window.dispatchEvent(new Event(changeEvent));
 }
-
-export function visibleTrainingReasons(reasons: string[], hidden: ReadonlySet<string>) {
-  return reasons.flatMap((reason) => {
-    const notice = trainingNotices.find((entry) => reason.startsWith(entry.prefix));
-    return notice && hidden.has(notice.id) ? [] : [notice?.message ?? reason];
-  });
-}

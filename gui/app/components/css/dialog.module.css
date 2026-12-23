@@ -28,4 +28,4 @@
 .close { min-width: 34px; min-height: 34px; border: 0; border-radius: 7px; background: transparent; font-size: 1.2rem; }
 .close:hover:not(:disabled) { background: var(--soft); }
 .body { padding: 16px; }
-.body :is(input, select, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.body :is(input, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

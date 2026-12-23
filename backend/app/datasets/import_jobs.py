@@ -1,5 +1,6 @@
 import asyncio
 import csv
+import errno
 import hashlib
 import logging
 import os
@@ -14,12 +15,32 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.datasets.hub import REPO_PATTERN, REVISION_PATTERN, licenses, safe_file
-from app.datasets.preprocess import Category, Mapping, convert
+from app.datasets.preprocess import Category, ConversionError, Mapping, convert
 from app.datasets.service import register_dataset
 from app.services.blocking import run_blocking
 
 ACTIVE = ("queued", "downloading", "processing", "finalizing")
 RETRYABLE = {"failed", "cancelled", "interrupted"}
+
+
+def failure_reason(error):
+    if isinstance(error, ConversionError):
+        return str(error)
+    if isinstance(error, HTTPException):
+        return str(error.detail)
+    if isinstance(error, UnicodeDecodeError):
+        return "입력 파일의 문자 인코딩이 올바르지 않습니다. UTF-8로 저장해 주세요."
+    if isinstance(error, OSError):
+        return {
+            errno.ENOSPC: "로컬 디스크의 남은 공간이 부족합니다.",
+            errno.EACCES: "로컬 파일 또는 디렉터리 접근 권한이 없습니다.",
+            errno.ENOENT: "로컬 파일 또는 디렉터리를 찾을 수 없습니다.",
+        }.get(error.errno, f"로컬 파일 처리 오류 (errno={error.errno})")
+    if isinstance(error, csv.Error):
+        return "CSV 구분자, 따옴표 또는 필드 길이를 확인해 주세요."
+    if isinstance(error, ValueError):
+        return "데이터 형식과 컬럼 설정을 확인해 주세요."
+    return "가져오기 작업에 실패했습니다. 상세 로그의 단계와 오류 유형을 확인해 주세요."
 
 
 class ImportRequest(BaseModel):
@@ -157,6 +178,8 @@ class Imports:
         status, failure, stats = "failed", None, None
         dataset_id = dataset_version = None
         size = 0
+        stage = "download"
+        progress = {}
         try:
             if stop.is_set():
                 raise asyncio.CancelledError
@@ -170,6 +193,7 @@ class Imports:
                 last_report = 0
                 paths, hashes = [], []
                 for index, file in enumerate(files):
+                    progress["file_index"] = index
                     path = raw / f"{index:02d}{PurePosixPath(file['path']).suffix.lower()}"
                     digest = hashlib.sha256()
                     read_bytes = 0
@@ -208,10 +232,11 @@ class Imports:
                     "job_id": identifier,
                     "native_tool_template_verified": False,
                 }
+                stage = "preprocess"
                 prepared = []
                 if not config.download_only:
                     prepared, stats = await run_blocking(
-                        convert, paths, config.mapping, config.category, config.max_rows, stop
+                        convert, paths, config.mapping, config.category, config.max_rows, stop, progress
                     )
                     if len(prepared) < 3:
                         raise HTTPException(
@@ -219,6 +244,7 @@ class Imports:
                         )
                 if stop.is_set():
                     raise asyncio.CancelledError
+                stage = "save"
                 self.finalizing = True
                 await pool.execute("UPDATE mac_ai.hf_import_jobs SET status='finalizing' WHERE id=$1", identifier)
                 if config.keep_raw or config.download_only:
@@ -239,13 +265,13 @@ class Imports:
                 status = "succeeded"
         except (asyncio.CancelledError, InterruptedError):
             status = "interrupted" if self.closing else "cancelled"
-        except HTTPException as error:
-            failure = str(error.detail)
-        except (ValueError, OSError, csv.Error):
-            failure = "데이터 파일을 읽거나 변환하지 못했습니다. 파일 형식, 로컬 디스크와 컬럼 설정을 확인해 주세요."
         except Exception as error:
-            logging.getLogger(__name__).error("HF import %s failed: %s", identifier, type(error).__name__)
-            failure = "가져오기 작업에 실패했습니다. 원본 접근 권한과 연결 상태를 확인해 주세요."
+            failure = failure_reason(error)
+            diagnostic = {"stage": stage, "type": type(error).__name__}
+            if isinstance(error, HTTPException):
+                diagnostic["http_status"] = error.status_code
+            stats = {**progress, "diagnostic": diagnostic}
+            logging.getLogger(__name__).error("HF import %s failed at %s: %s", identifier, stage, diagnostic["type"])
         finally:
             try:
                 await pool.execute(

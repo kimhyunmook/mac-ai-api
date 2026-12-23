@@ -4,6 +4,10 @@
 
 작업 파일과 실행 방법은 [GUI 문서](../docs/gui.md), API와 DB 구조는 [프로젝트 아키텍처](../agent.md)를 참고한다.
 
+## 공통 선택 입력
+
+GUI의 단일 선택 드롭다운은 공통 [Select](app/components/select.tsx)를 사용한다. 기본 `<select>`와 화면별 드롭다운 구현은 사용하지 않는다. `label`과 고유한 문자열 `value`를 가진 `options`를 전달한다. 상태를 관리할 때는 `value`와 `onValueChange`를 함께 사용하고, 폼 제출에는 `name`을 지정한다. 필수 선택은 제출 전에 유효한 값인지 검사한다. 키보드 조작과 모달 안에서의 동작을 확인한다.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

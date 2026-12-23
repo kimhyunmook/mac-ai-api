@@ -1,0 +1,47 @@
+.flow {
+  --line: var(--stroke, color-mix(in srgb, currentColor 15%, transparent));
+  --subtle: var(--quiet, color-mix(in srgb, currentColor 70%, transparent));
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 24px;
+}
+.rail { padding: 0; margin: 0; list-style: none; display: grid; gap: 6px; }
+.rail button {
+  display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid transparent;
+  padding: 14px 12px; border-radius: 10px; text-align: left; font-size: .9rem; font-weight: 650;
+  background: transparent; color: var(--subtle);
+}
+.rail button:hover { background: var(--surface); }
+.rail button[aria-current] { background: var(--surface); color: var(--text); border-color: var(--line); }
+.rail small { display: block; color: var(--subtle); font-size: .76rem; font-weight: 450; margin-top: 4px; overflow-wrap: anywhere; }
+.marker { display: grid; place-items: center; border-radius: 50%; width: 30px; height: 30px; flex-shrink: 0; border: 1px solid var(--line); font-size: .82rem; }
+.rail [data-complete=true] .marker { background: var(--green-tint, var(--surface)); color: var(--green); }
+.rail [aria-current] .marker, .body > footer div button { background: var(--action); color: var(--action-text); border-color: transparent; }
+.body { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 3vw, 32px); min-width: 0; }
+.body > header { margin-bottom: 24px; }
+.body > header span { color: var(--blue); font-size: .78rem; font-weight: 650; }
+.body > header h2 { font-size: 1.35rem; margin: 6px 0; scroll-margin-top: 90px; }
+.body > header p { margin: 0; line-height: 1.6; color: var(--subtle); font-size: .88rem; }
+.body > footer, .body > footer div { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.body > footer { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 18px; }
+.body > footer div { margin-left: auto; justify-content: flex-end; color: var(--subtle); }
+.body > footer button { border-radius: 8px; padding: 10px 15px; background: transparent; border: 1px solid var(--line); font-size: .86rem; font-weight: 600; color: inherit; }
+.flow button:disabled { opacity: .55; }
+.flow button:not(:disabled) { cursor: pointer; }
+@media (max-width: 800px) {
+  .flow { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+  .rail { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+  .rail button { height: 100%; flex-direction: column; text-align: center; font-size: .74rem; padding: 8px 1px; gap: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+  .rail small { display: none; }
+}
+@media (min-width: 801px) {
+  .flow > nav { position: sticky; top: 84px; }
+}
+@media (max-width: 560px) {
+  .rail button { font-size: .7rem; }
+  .rail button > span:last-child { display: none; }
+  .rail button::after { content: attr(data-short); }
+  .marker { width: 26px; height: 26px; }
+}

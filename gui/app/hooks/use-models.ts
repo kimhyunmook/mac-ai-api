@@ -15,7 +15,8 @@ type Model = {
 
 type Install = {
   tag: string;
-  phase: "checking" | "downloading" | "warming" | "ready" | "failed";
+  action?: "activate" | "download" | "provision";
+  phase: "downloaded" | "checking" | "downloading" | "warming" | "ready" | "failed";
   progress: number | null;
   error: string | null;
 };
@@ -24,6 +25,8 @@ type Settings = {
   active: string;
   catalog: Model[];
   installed: string[];
+  separate_download?: boolean;
+  ollama_available?: boolean;
   ram_gb: number;
   job: Install | null;
 };
@@ -38,25 +41,28 @@ type Inventory = {
 const settingsKey = ["models", "settings"] as const;
 
 export function isInstalling(job?: Install | null) {
-  return !!job && job.phase !== "ready" && job.phase !== "failed";
+  return !!job && ["checking", "downloading", "warming"].includes(job.phase);
 }
 
-export function useModelSettings(open: boolean) {
-  const client = useQueryClient();
-  // Observing cached data keeps download polling alive even when the dialog is closed.
-  const query = useQuery({
+export function useModelInventory() {
+  return useQuery({
     queryKey: settingsKey,
     queryFn: ({ signal }) => json<Settings>("/api/model-settings", { signal }),
-    enabled: (query) => open || isInstalling(query.state.data?.job),
+    refetchOnMount: "always",
     refetchInterval: (query) => isInstalling(query.state.data?.job) ? 1600 : false,
     refetchIntervalInBackground: true,
   });
+}
+
+export function useModelSettings() {
+  const query = useModelInventory();
+  const client = useQueryClient();
   const selection = useMutation({
-    mutationFn: (tag: string) => json("/api/model-settings", post({ tag })),
+    mutationFn: (request: { tag: string; action: "download" | "activate" }) => json("/api/model-settings", post(request)),
     onMutate: () => client.cancelQueries({ queryKey: settingsKey }),
-    onSuccess: (_, tag) => {
+    onSuccess: (_, { tag, action }) => {
       client.setQueryData<Settings>(settingsKey, (current) => current && {
-        ...current, job: { tag, phase: "checking", progress: null, error: null },
+        ...current, job: { tag, action, phase: "checking", progress: null, error: null },
       });
       void client.invalidateQueries({ queryKey: settingsKey });
     },

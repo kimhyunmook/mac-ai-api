@@ -1866,6 +1866,7 @@ name = "mac-ai-desktop"
 version = "0.1.0"
 dependencies = [
  "dotenvy",
+ "objc2-web-kit",
  "reqwest 0.12.28",
  "rfd",
  "serde",
