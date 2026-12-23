@@ -167,3 +167,9 @@
 }
 .modelCard a + a { margin: 6px 0 0 8px; background: transparent; color: white; border: 1px solid #ffffff60; }
 .modelCard a + a:hover { background: #ffffff15; }
+.embeddingCard { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 14px; padding: 18px 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--muted); font-size: .84rem; }
+.embeddingCard:hover { border-color: var(--accent); }
+.embeddingCard h2 { font-size: .82rem; margin: 0 0 6px; color: var(--muted); font-weight: 500; }
+.embeddingCard strong { color: var(--text); font-size: 1.04rem; overflow-wrap: anywhere; }
+.embeddingCard > div:first-child { margin-right: auto; }
+.embeddingCard > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--accent); }

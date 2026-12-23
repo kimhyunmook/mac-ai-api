@@ -17,6 +17,61 @@ KEY = "test-key-" + "x" * 32
 TOKEN = "native-token-" + "x" * 32
 
 
+@pytest.mark.asyncio
+async def test_agent_ndjson_activity(tmp_path):
+    (tmp_path / "hello.md").write_text("private file contents")
+    app = create_app(Settings(ai_api_key=KEY, desktop_workspace_token=TOKEN, ollama_model="local", ai_data_dir=tmp_path))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers={"Authorization": "Bearer " + KEY}
+        ) as client,
+    ):
+        app.state.workspace.select(str(tmp_path))
+        response = await client.post(
+            "/api/agent/chat",
+            json={"messages": [{"role": "user", "content": "hello.md 읽어줘"}]},
+            headers={"Accept": "application/x-ndjson", "x-desktop-agent-ticket": app.state.workspace.issue()},
+        )
+        frames = [json.loads(line) for line in response.text.splitlines()]
+        events = [frame["activity"] for frame in frames[:-1]]
+        assert [e["stage"] for e in events] == ["planning", "plan", "tool", "result"]
+        assert events[-1]["path"] == "hello.md"
+        assert "private file contents" not in str(events)
+        assert frames[-1]["activities"] == [events[1], events[3]]
+        assert frames[-1]["done"] and "private file contents" in frames[-1]["message"]["content"]
+        assert not app.state.gate.busy
+
+
+@pytest.mark.asyncio
+async def test_agent_activity_before_completion_and_disconnect():
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.api.agent import activity_stream
+    from app.core.security import GenerationGate
+    from app.runtime.activity import report
+
+    stopped = asyncio.Event()
+
+    async def run(*args):
+        try:
+            report("plan", kind="chat", objective="Answer")
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    state = SimpleNamespace(gate=GenerationGate(), agent=SimpleNamespace(run=run), models=SimpleNamespace(active="x"))
+    stream = activity_stream(state, None, None)
+    try:
+        frame = await asyncio.wait_for(anext(stream.body_iterator), 1)
+        assert json.loads(frame)["activity"]["objective"] == "Answer"
+        assert state.gate.busy and not stopped.is_set()
+    finally:
+        await stream.cleanup()
+    assert stopped.is_set() and not state.gate.busy
+
+
 @pytest.fixture
 def workspace(tmp_path):
     w = Workspace(TOKEN)

@@ -5,7 +5,8 @@ export async function sessionBackend(path: string, init?: RequestInit) {
   if (!key) return Response.json({ error: "API 키 설정이 필요합니다." }, { status: 503 });
   return fetch(backendUrl(path), {
     ...init,
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+      Accept: new Headers(init?.headers).get("accept") ?? "*/*" },
     cache: "no-store",
     redirect: "error",
     signal: init?.signal ?? AbortSignal.timeout(8000),

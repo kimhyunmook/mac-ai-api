@@ -1,4 +1,5 @@
-import { replyFailure, replyStream } from "../../lib/chat-stream";
+import type { Activity } from "../../lib/activity";
+import { replyFailure, replyStream, TurnCancelled } from "../../lib/chat-stream";
 import { sessionBackend } from "../sessions/store";
 
 type Outcome = "completed" | "failed" | "cancelled";
@@ -40,9 +41,16 @@ export function recordStream(
   upstream: Response,
   signal: AbortSignal,
   finish: (result: Finish) => Promise<void>,
+  agent = false,
 ) {
   const reader = upstream.body!.getReader();
-  const stream = replyStream();
+  const activities: Activity[] = [];
+  const updates: Activity[] = [];
+  const stream = replyStream(undefined, event => {
+    if (!agent) return;
+    updates.push(event);
+    if (event.stage === "plan" || event.stage === "result") activities.push(event);
+  });
   let captured = "";
   let capturedBytes = 0;
   let truncated = false;
@@ -66,30 +74,47 @@ export function recordStream(
       status,
       http_status: upstream.status,
       content_type: upstream.headers.get("content-type"),
-      response_body: captured,
+      response_body: agent && !captured ? JSON.stringify({ activities }) : captured,
       failure: reason,
       assistant: assistant || undefined,
       references,
     });
   }
 
+  const encoder = new TextEncoder();
+  function flushUpdates(controller: ReadableStreamDefaultController<Uint8Array>) {
+    for (const activity of updates) controller.enqueue(encoder.encode(JSON.stringify({ activity }) + "\n"));
+    updates.length = 0;
+  }
+
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        const chunk = await reader.read();
-        if (cancelled) return;
-        if (signal.aborted) {
-          await reader.cancel().catch(() => {});
-          await save("cancelled", "사용자가 요청을 취소했습니다.");
-          controller.close();
-          return;
-        }
-        if (!chunk.done) {
-          capture(stream.push(chunk.value));
-          controller.enqueue(chunk.value);
-          return;
+        while (true) {
+          const chunk = await reader.read();
+          if (cancelled) return;
+          if (signal.aborted) {
+            await reader.cancel().catch(() => {});
+            await save("cancelled", "사용자가 요청을 취소했습니다.");
+            controller.close();
+            return;
+          }
+          if (chunk.done) break;
+          const text = stream.push(chunk.value);
+          if (!agent) {
+            capture(text);
+            controller.enqueue(chunk.value);
+            return;
+          }
+          // Wait for a complete activity frame, including across split UTF-8 sequences.
+          if (updates.length) {
+            flushUpdates(controller);
+            return;
+          }
         }
         const { content, terminal } = stream.end();
+        // Agent consumers expect the complete final JSON, including tool evidence and activity history.
+        if (agent) captured = JSON.stringify(terminal);
         assistant = content;
         references = terminal.references_read ?? [];
         if (truncated) {
@@ -99,14 +124,21 @@ export function recordStream(
         }
         const failure = replyFailure(terminal);
         await save(failure ? "failed" : "completed", failure);
-        if (!cancelled) controller.close();
+        if (!cancelled) {
+          if (agent) {
+            flushUpdates(controller);
+            controller.enqueue(encoder.encode(captured + "\n"));
+          }
+          controller.close();
+        }
       } catch (cause) {
         if (cancelled) return;
         const reason = cause instanceof Error ? cause.message : "응답 스트림이 중단되었습니다.";
         await reader.cancel().catch(() => {});
-        await save(signal.aborted ? "cancelled" : "failed", reason).catch(console.error);
+        await save(signal.aborted || cause instanceof TurnCancelled ? "cancelled" : "failed", reason).catch(console.error);
         if (!cancelled) {
-          controller.enqueue(new TextEncoder().encode("\n" + JSON.stringify({ error: reason }) + "\n"));
+          if (agent) flushUpdates(controller);
+          controller.enqueue(encoder.encode("\n" + JSON.stringify({ error: reason }) + "\n"));
           controller.close();
         }
       }

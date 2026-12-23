@@ -7,6 +7,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.providers.mcp import McpError
+from app.runtime.activity import tool_activity
 from app.services.blocking import run_blocking
 from app.services.tools import MUTATIONS, READ_ONLY, WORKSPACE_TOOLS, ReferenceArgs
 from app.services.workspace import relative
@@ -49,10 +50,13 @@ class ToolExecutor:
         if source:
             event["source"] = source
         self.run.events.append(event)
+        tool_activity(name, args, value)
         return event["operation_id"]
 
     async def workspace_call(self, name, args, source=None):
         started = monotonic()
+        if source:
+            tool_activity(name, args)
         key = None
         previous = None
         if name == "read_file" and source is None:
@@ -91,6 +95,7 @@ class ToolExecutor:
 
     async def dispatch(self, name, args, offered_names, repeated):
         started = monotonic()
+        tool_activity(name, args)
         tool = WORKSPACE_TOOLS.get(name)
         if name not in offered_names:
             code = "ACCESS_DENIED" if tool or name == "read_skill_reference" else "TOOL_NOT_FOUND"

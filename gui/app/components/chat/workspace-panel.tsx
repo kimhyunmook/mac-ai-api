@@ -7,7 +7,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type Entry = { path: string; directory: boolean };
 export type FileAttachment = { path: string; content: string };
-export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging, onSelect }: { onAttach: (file: FileAttachment) => void; busy: boolean; root: string; onRootChange: (path: string | null) => void; onChanging: (changing: boolean) => void; onSelect: () => void }) {
+
+export function WorkspacePanel({ preview, onFile, onAttach, busy, root, onRootChange, onChanging, onSelect }: { preview: string | null; onFile: (path: string) => void; onAttach: (file: FileAttachment) => void; busy: boolean; root: string; onRootChange: (path: string | null) => void; onChanging: (changing: boolean) => void; onSelect: () => void }) {
   const [desktop, setDesktop] = useState(false);
   const [initialError, setInitialError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -36,35 +37,37 @@ export function WorkspacePanel({ onAttach, busy, root, onRootChange, onChanging,
   if (!desktop) return null;
   const error = initialError || clear.error || attach.error;
   const disabled = busy || clear.isPending || attach.isPending;
-  const tree = { root, disabled, onFile: attach.mutate };
-  return <section className="workspace-panel" aria-label="프로젝트 파일">
-    {!root ? <button className="workspace-select" type="button" disabled={disabled} onClick={onSelect}>
-      <Icon name="folder" />프로젝트 폴더 선택
-    </button> : <>
-      <div className="workspace-root">
-        <Icon name="folder" size={17} />
-        <strong title={root}>{root.split("/").pop() || root}</strong>
-        <button type="button" disabled={disabled} aria-label="폴더 변경" onClick={onSelect}>변경</button>
-        <button type="button" disabled={disabled} aria-label="폴더 연결 해제" onClick={() => clear.mutate()}>해제</button>
-      </div>
-      <label className="workspace-search">
-        <Icon name="search" size={15} />
-        <input type="search" aria-label="프로젝트 파일 이름 검색" placeholder="파일 이름 검색"
-          value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
-      <div className="workspace-files" key={root} hidden={!!search}>
-        <WorkspaceEntries {...tree} path="" />
-      </div>
-      {search && <div className="workspace-files">
-        <WorkspaceEntries {...tree} path="" search={search} />
-      </div>}
-      <small>AI가 선택 폴더에서 파일을 검색·생성·수정·이동·삭제할 수 있습니다. 변경 전 백업을 저장합니다.</small>
-    </>}
-    {error && <p className="error" role="status">{String(error)}</p>}
-  </section>;
+  const tree = { root, disabled, preview, onFile, onAttach: attach.mutate };
+  
+  return (
+    <section className="workspace-panel" aria-label="프로젝트 파일">
+      {!root ? <button className="workspace-select" type="button" disabled={disabled} onClick={onSelect}>
+        <Icon name="folder" />프로젝트 폴더 선택
+      </button> : <>
+        <div className="workspace-root">
+          <Icon name="folder" size={17} />
+          <strong title={root}>{root.split("/").pop() || root}</strong>
+          <button type="button" disabled={disabled} aria-label="폴더 변경" onClick={onSelect}>변경</button>
+          <button type="button" disabled={disabled} aria-label="폴더 연결 해제" onClick={() => clear.mutate()}>해제</button>
+        </div>
+        <label className="workspace-search">
+          <Icon name="search" size={15} />
+          <input type="search" aria-label="프로젝트 파일 이름 검색" placeholder="파일 이름 검색"
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <div className="workspace-files" key={root} hidden={!!search}>
+          <WorkspaceEntries {...tree} path="" />
+        </div>
+        {search && <div className="workspace-files">
+          <WorkspaceEntries {...tree} path="" search={search} />
+        </div>}
+      </>}
+      {error && <p className="error" role="status">{String(error)}</p>}
+    </section>
+  );
 }
 
-type TreeProps = { root: string; disabled: boolean; onFile: (path: string) => void };
+type TreeProps = { preview: string | null; root: string; disabled: boolean; onFile: (path: string) => void; onAttach: (path: string) => void };
 
 function WorkspaceEntries({ path, search, ...tree }: TreeProps & { path: string; search?: string }) {
   const files = useQuery({
@@ -82,12 +85,15 @@ function WorkspaceEntries({ path, search, ...tree }: TreeProps & { path: string;
     const parent = search && entry.path.slice(0, -name.length);
     return <li key={entry.path}>
       {entry.directory ? <WorkspaceFolder {...tree} path={entry.path} name={name} /> :
-        <button type="button" className="workspace-file" title={`첨부 · ${entry.path}`}
-          aria-label={`파일 첨부 ${entry.path}`} disabled={tree.disabled} onClick={() => tree.onFile(entry.path)}>
-          <FileIcon name={name} />
-          <span className="workspace-name">{name}{parent && <small>{parent}</small>}</span>
-          <span className="workspace-add" aria-hidden="true">+</span>
-        </button>}
+        <div className="workspace-file-row">
+          <button type="button" className="workspace-file" title={entry.path} aria-current={tree.preview === entry.path ? "true" : undefined}
+            aria-label={`파일 열기 ${entry.path}`} disabled={tree.disabled} onClick={() => tree.onFile(entry.path)}>
+            <FileIcon name={name} />
+            <span className="workspace-name">{name}{parent && <small>{parent}</small>}</span>
+          </button>
+          <button type="button" className="workspace-add" title="채팅에 첨부" aria-label={`파일 첨부 ${entry.path}`}
+            disabled={tree.disabled} onClick={() => tree.onAttach(entry.path)}>+</button>
+        </div>}
     </li>;
   })}</ul>;
 }
@@ -111,7 +117,7 @@ function WorkspaceFolder({ path, name, ...tree }: TreeProps & { path: string; na
 }
 
 function FileIcon({ name }: { name: string }) {
-  const code = /\.(jsx?|tsx?|py|rs|go|css|html|java|sh|json|ya?ml|toml|sql|c|cpp|h)$/i.test(name);
+  const code = /\.(jsx?|tsx?|py|rs|go|css|html?|java|sh|json|ya?ml|toml|sql|c|cpp|h)$/i.test(name);
   const image = /\.(png|jpe?g|gif|svg|webp|avif|ico)$/i.test(name);
   return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"

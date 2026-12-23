@@ -11,6 +11,7 @@ const dates = new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric",
 
 export function Overview() {
   const model = useModelInventory();
+  const embedding = model.data?.embedding;
   const datasets = useQuery({ queryKey: ["training", "datasets"], queryFn: ({ signal }) =>
     trainingGet<{ datasets: Dataset[] }>("datasets", signal) });
   const jobs = useQuery({ queryKey: ["training", "jobs"], queryFn: ({ signal }) =>
@@ -33,6 +34,17 @@ export function Overview() {
         <Link href="/" prefetch={false}>AI Studio 열기 <Icon name="arrow" /></Link>
       </div>
     </section>
+    <Link href="/admin/models?kind=embedding" prefetch={false} className={styles.embeddingCard}>
+      <div><h2>채팅 RAG · 임베딩 모델</h2>
+        <strong>{embedding?.active ?? (model.isPending ? "확인 중…" : "설정 확인 필요")}</strong>
+        {embedding?.dimensions && <span> · {embedding.dimensions.toLocaleString("ko-KR")}차원</span>}
+      </div>
+      <div><b>{!embedding?.active ? "연결 확인" : !embedding.enabled ? "꺼짐" : embedding.error || !model.data?.installed.includes(embedding.active) ? "연결 대기" :
+        embedding.indexed !== embedding.total ? "색인 중" : "사용 중"}</b>
+        {embedding?.total != null && <span> · 메시지 {embedding.indexed} / {embedding.total}</span>}
+      </div>
+      <span>임베딩 설정 <Icon name="arrow" /></span>
+    </Link>
     <dl className={styles.metrics}>
       <div><dt>설치한 모델</dt><dd>{model.data?.installed.length ?? "—"}</dd></div>
       <div><dt>학습 데이터셋</dt><dd>{datasets.data?.datasets.length ?? "—"}</dd></div>

@@ -28,3 +28,13 @@
 .tools input[type=checkbox] { margin: 0; accent-color: var(--accent); }
 .catalog { max-height: min(48dvh, 520px); overflow: auto; scrollbar-width: thin; padding: 5px; margin: -5px; }
 .chosen { margin: 16px 0 0; font-size: .85rem; }
+.tabs { display: flex; gap: 4px; margin-block: 20px; border-bottom: 1px solid var(--border); }
+.tabs a { padding: 10px 14px; color: var(--muted); font-weight: 600; }
+.tabs a[aria-current] { border-bottom: 2px solid currentColor; color: var(--accent); }
+.rag { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; margin-bottom: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.rag h2, .rag p { margin: 0; }
+.rag h2, .rag strong { font-size: 1.05rem; }
+.rag p, .rag span { color: var(--muted); line-height: 1.6; }
+.rag progress { width: 100%; accent-color: var(--accent); }
+.rag > button:not([role]) { justify-self: start; background: var(--soft); padding: 9px 14px; border: 1px solid var(--border); border-radius: 9px; }
+.rag > button[role=combobox] { width: min(100%, 390px); }

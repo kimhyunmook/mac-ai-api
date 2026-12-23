@@ -9,6 +9,10 @@
   box-shadow: var(--shadow);
 }
 
+.dialog[data-wide] { width: min(calc(100% - 28px), 1080px); }
+.dialog[data-wide] h2 { margin: 0; color: var(--text); font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog[data-wide] .close { flex: none; }
+
 .dialog::backdrop { background: rgb(12 18 30 / 58%); }
 
 .header {

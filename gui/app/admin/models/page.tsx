@@ -4,7 +4,7 @@ import { ModelSettings } from "../../components/models/model-settings";
 import { dashboardQuery, type DashboardQuery } from "../data";
 import styles from "../../components/admin/css/dashboard.module.css";
 
-export const metadata: Metadata = { title: "채팅 모델 설정 | Mac AI" };
+export const metadata: Metadata = { title: "모델 설정 | Mac AI" };
 
 export default async function ModelsPage({ searchParams }: { searchParams: Promise<DashboardQuery> }) {
   await dashboardQuery(searchParams);

@@ -3,11 +3,12 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import styles from "./css/dialog.module.css";
 
-export function Dialog({ open, title, onClose, busy = false, children }: {
+export function Dialog({ open, title, onClose, busy = false, wide = false, children }: {
   open: boolean;
   title: string;
   onClose: () => void;
   busy?: boolean;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -21,7 +22,7 @@ export function Dialog({ open, title, onClose, busy = false, children }: {
   }, [open]);
 
   return (
-    <dialog ref={ref} className={styles.dialog} aria-labelledby={heading}
+    <dialog ref={ref} className={styles.dialog} data-wide={wide || undefined} aria-labelledby={heading}
       onClose={() => { if (open) onClose(); }} onCancel={(event) => { if (busy) event.preventDefault(); }}>
       <header className={styles.header}>
         <h2 id={heading}>{title}</h2>

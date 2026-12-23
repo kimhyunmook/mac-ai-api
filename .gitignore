@@ -17,3 +17,6 @@ backend/.pytest_cache/
 backend/.run/
 
 backend/.python/
+
+test
+test/**/*

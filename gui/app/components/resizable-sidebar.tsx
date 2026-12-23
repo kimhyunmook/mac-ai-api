@@ -7,26 +7,28 @@ import {
 import styles from "./css/resizable-sidebar.module.css";
 
 const minimumWidth = 160;
-const maximumWidth = 480;
-const contentWidth = 320;
 
 type Drag = { pointer: number; start: number; initial: number; previous: number; direction: number; latest?: number };
 type Props = {
   label: string;
   storageId: string;
   defaultWidth: number;
-  collapseAt: "compact" | "wide";
+  collapseAt: "compact" | "wide" | "never";
+  side?: "left" | "right";
+  contentWidth?: number;
+  maximumWidth?: number;
   className?: string;
   sidebarClassName?: string;
   sidebar: ReactNode;
   children: ReactNode;
 };
 
-function clamp(value: number, maximum = maximumWidth) {
+function clamp(value: number, maximum: number) {
   return Math.round(Math.min(maximum, Math.max(minimumWidth, value)));
 }
 
-export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, className, sidebarClassName, sidebar, children }: Props) {
+export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, className, sidebarClassName,
+  side = "left", contentWidth = 320, maximumWidth = 480, sidebar, children }: Props) {
   const storageKey = `mac-ai:sidebar-width:${storageId}`;
   const panelId = useId();
   const layout = useRef<HTMLDivElement>(null);
@@ -40,12 +42,12 @@ export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, c
     try {
       const stored = window.localStorage.getItem(storageKey);
       if (stored !== null && Number.isFinite(Number(stored)) && Number(stored) >= minimumWidth) {
-        setPreferred(clamp(Number(stored)));
+        setPreferred(clamp(Number(stored), maximumWidth));
       }
     } catch {
       // Resizing is still available when browser storage is disabled.
     }
-  }, [storageKey]);
+  }, [storageKey, maximumWidth]);
 
   useEffect(() => {
     const element = layout.current;
@@ -55,7 +57,7 @@ export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, c
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [contentWidth, maximumWidth]);
 
   function save(value: number) {
     setPreferred(value);
@@ -67,7 +69,8 @@ export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, c
   }
 
   function direction(element: HTMLElement) {
-    return getComputedStyle(element).direction === "rtl" ? -1 : 1;
+    const rtl = getComputedStyle(element).direction === "rtl";
+    return rtl !== (side === "right") ? -1 : 1;
   }
 
   function start(event: PointerEvent<HTMLDivElement>) {
@@ -119,18 +122,21 @@ export function ResizableSidebar({ label, storageId, defaultWidth, collapseAt, c
 
   return (
     <div ref={layout} className={[styles.layout, className].filter(Boolean).join(" ")}
-      data-collapse={collapseAt} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
-      <aside id={panelId} aria-label={label} className={[styles.panel, sidebarClassName].filter(Boolean).join(" ")}>
-        {sidebar}
-        <div className={styles.handle} role="separator" tabIndex={0} aria-label={`${label} 사이드바 너비`}
-          aria-controls={panelId} aria-orientation="vertical" aria-valuemin={minimumWidth} aria-valuemax={limit}
-          aria-valuenow={width} aria-valuetext={`${width}픽셀`} title="드래그하여 너비 조절 · 두 번 클릭하여 초기화"
-          data-dragging={dragging || undefined}
-          onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event, false)}
-          onPointerCancel={(event) => finish(event, true)} onLostPointerCapture={(event) => finish(event, true)}
-          onKeyDown={resizeWithKeyboard} onDoubleClick={() => save(defaultWidth)} />
-      </aside>
-      {children}
+      data-side={side} data-collapse={collapseAt} style={{ "--sidebar-width": sidebar ? `${width}px` : "0px" } as CSSProperties}>
+      {side === "right" && children}
+      {sidebar && (
+        <aside id={panelId} aria-label={label} className={[styles.panel, sidebarClassName].filter(Boolean).join(" ")}>
+          {sidebar}
+          <div className={styles.handle} role="separator" tabIndex={0} aria-label={`${label} 사이드바 너비`}
+            aria-controls={panelId} aria-orientation="vertical" aria-valuemin={minimumWidth} aria-valuemax={limit}
+            aria-valuenow={width} aria-valuetext={`${width}픽셀`} title="드래그하여 너비 조절 · 두 번 클릭하여 초기화"
+            data-dragging={dragging || undefined}
+            onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event, false)}
+            onPointerCancel={(event) => finish(event, true)} onLostPointerCapture={(event) => finish(event, true)}
+            onKeyDown={resizeWithKeyboard} onDoubleClick={() => save(defaultWidth)} />
+        </aside>
+      )}
+      {side === "left" && children}
     </div>
   );
 }

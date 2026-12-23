@@ -1,5 +1,7 @@
 import regex
 
+from app.runtime.activity import tool_activity
+
 PATTERN = regex.compile(
     r"(?i)/?(?:[\p{L}\p{N}_@.-]+/)*[\p{L}\p{N}_@-]+\.(?:markdown|json|toml|yaml|html|java|lock|tsx|jsx|css|sql|txt|cpp|yml|md|ts|js|rs|py|sh|go|c|h)"
 )
@@ -145,7 +147,9 @@ def read_named(scope, requested, model):
     selected = requested
 
     def run(name, args):
+        tool_activity(name, args)
         result = scope.execute(name, args)
+        tool_activity(name, args, result)
         events.append({"name": name, "arguments": args, "result": result, "source": "application"})
         return result
 

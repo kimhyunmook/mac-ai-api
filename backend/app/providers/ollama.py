@@ -1,7 +1,10 @@
+import json
+
 import httpx
 from fastapi import HTTPException
 
 from app.providers.usage import record_usage
+from app.runtime import activity
 
 
 class Ollama:
@@ -28,6 +31,45 @@ class Ollama:
             raise HTTPException(504, "Ollama request timed out") from error
         except (httpx.HTTPError, ValueError) as error:
             raise HTTPException(502, "Ollama request failed") from error
+
+    async def stream_chat(self, payload):
+        """Assemble the native message before dispatching any tool. Ignore private thinking fields."""
+        parts, calls = [], []
+        count = 0
+        try:
+            async with self.client.stream("POST", "/api/chat", json={**payload, "stream": True}) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    frame = json.loads(line)
+                    if not isinstance(frame, dict) or frame.get("error"):
+                        raise ValueError("Invalid inference frame")
+                    message = frame.get("message", {})
+                    if not isinstance(message, dict):
+                        raise ValueError("Invalid message")
+                    text = message.get("content", "")
+                    tools = message.get("tool_calls") or []
+                    if not isinstance(text, str) or not isinstance(tools, list):
+                        raise ValueError("Invalid message fields")
+                    if text:
+                        parts.append(text)
+                        count += 1
+                        if activity.public_answer.get() and not payload.get("tools") and "format" not in payload:
+                            activity.report("delta", text=text)
+                        elif count == 1 or count % 16 == 0:
+                            activity.report("generating", chunks=count)
+                    calls.extend(tools)
+                    if frame.get("done") is True:
+                        final = {"role": "assistant", "content": "".join(parts)}
+                        if calls:
+                            final["tool_calls"] = calls
+                        return {**frame, "message": final}
+                raise ValueError("Incomplete inference stream")
+        except httpx.TimeoutException as error:
+            raise HTTPException(504, "모델 응답 시간이 초과됐습니다.") from error
+        except (httpx.HTTPError, ValueError) as error:
+            raise HTTPException(502, "모델 응답을 끝까지 받지 못했습니다.") from error
 
     async def supports_tools(self, model):
         return "tools" in (await self.json("/api/show", {"model": model})).get("capabilities", [])
@@ -61,7 +103,10 @@ class OllamaInference:
             payload["format"] = schema
             payload["options"]["temperature"] = 0
         try:
-            response = await self.ollama.json("/api/chat", payload)
+            if activity.sink.get() and isinstance(self.ollama, Ollama):
+                response = await self.ollama.stream_chat(payload)
+            else:
+                response = await self.ollama.json("/api/chat", payload)
         except HTTPException:
             record_usage(None, None)
             raise

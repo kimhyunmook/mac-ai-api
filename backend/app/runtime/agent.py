@@ -7,6 +7,7 @@ from app.core.config import Settings
 from app.providers.inference import InferenceProvider
 from app.providers.usage import capture_usage
 from app.repositories.skills import Skills
+from app.runtime import activity
 from app.runtime.context import build_messages
 from app.runtime.direct import direct_file_request
 from app.runtime.loop import run_loop
@@ -45,6 +46,7 @@ class AgentRuntime:
         return response
 
     async def _run(self, body: AgentRequest, model: str, scope: Scope | None, run: RunState):
+        activity.report("planning")
         executor = ToolExecutor(run, scope, self.skills)
         direct = await direct_file_request(body, run, executor)
         if direct is not None:
@@ -52,6 +54,8 @@ class AgentRuntime:
 
         context = body.num_ctx or self.settings.ai_context_tokens
         plan = await choose_plan(self.provider, self.skills, body, model, context, desktop=scope is not None)
+        if plan:
+            activity.report("plan", kind=plan.kind, objective=plan.objective)
         # Keep the public task payload compatible and keep auto-selected skills subject to registry checks.
         run.task = Task(kind=plan.kind, objective=plan.objective) if scope and plan else None
         if scope and scope.fd is None and plan and plan.kind != "chat":
@@ -59,6 +63,7 @@ class AgentRuntime:
         run.skill = body.skill or (plan.skill if plan else None)
         skill = None
         if run.skill:
+            activity.report("skill", name=run.skill)
             try:
                 skill = await self.skills.resolve(run.skill)
             except HTTPException as error:

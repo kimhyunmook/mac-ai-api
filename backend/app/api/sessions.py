@@ -1,8 +1,12 @@
+import asyncio
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.progress import progress_stream
+from app.api.turns import STOPPED
 from app.core.security import require_auth
+from app.runtime import activity
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -165,11 +169,12 @@ async def begin(session: int, request: Request):
                 session,
                 title,
             )
-            await connection.execute(
-                """UPDATE mac_ai.chat_turns SET status='failed',failure='Recording timed out',finished_at=now()
-                WHERE session_id=$1 AND status='pending' AND created_at<now()-interval '10 minutes'""",
-                session,
-            )
+            if not any(key[0] == session for key in request.app.state.active_turns):
+                await connection.execute(
+                    """UPDATE mac_ai.chat_turns SET status='failed',failure='Recording timed out',finished_at=now()
+                    WHERE session_id=$1 AND status='pending' AND created_at<now()-interval '10 minutes'""",
+                    session,
+                )
             turn = await connection.fetchval(
                 """INSERT INTO mac_ai.chat_turns(session_id,endpoint,request_body) VALUES($1,$2,$3)
                 ON CONFLICT (session_id) WHERE status='pending' DO NOTHING RETURNING id""",
@@ -183,6 +188,32 @@ async def begin(session: int, request: Request):
                 "INSERT INTO mac_ai.chat_messages(turn_id,role,content) VALUES($1,'user',$2)", turn, prompt["content"]
             )
     return {"id": str(turn)}
+
+
+@router.post("/api/sessions/{session}/turns/{turn}/cancel")
+async def cancel_turn(session: int, turn: int, request: Request):
+    pool = db(request)
+    result = await pool.execute(
+        """UPDATE mac_ai.chat_turns SET status='cancelled',finished_at=now(),failure=$3
+           WHERE session_id=$1 AND id=$2 AND status='pending'""",
+        session, turn, STOPPED,
+    )
+    if result == "UPDATE 0":
+        status = await pool.fetchval(
+            "SELECT status FROM mac_ai.chat_turns WHERE session_id=$1 AND id=$2", session, turn
+        )
+        if status is None:
+            raise HTTPException(404, "해당 대화에서 요청을 찾지 못했습니다.")
+        if status != "cancelled":
+            raise HTTPException(409, "이미 종료된 요청입니다.")
+
+    work = request.app.state.active_turns.get((session, turn))
+    if work and not work.done():
+        if not work.cancelling():
+            work.cancel()
+        # The wrapped response owns the inference slot, HTTP connection and workspace.
+        await asyncio.shield(asyncio.gather(work, return_exceptions=True))
+    return {"id": str(turn), "status": "cancelled"}
 
 
 @router.put("/api/sessions/{session}/turns/{turn}")
@@ -214,6 +245,13 @@ async def finish(session: int, turn: int, request: Request):
                 data.get("failure"),
             )
             if result == "UPDATE 0":
+                # A stop from another tab can precede the original stream's final activity log.
+                if status == "cancelled" and data.get("response_body"):
+                    await connection.execute(
+                        """UPDATE mac_ai.chat_turns SET response_body=$3,content_type=$4
+                           WHERE session_id=$1 AND id=$2 AND status='cancelled' AND response_body IS NULL""",
+                        session, turn, data["response_body"], data.get("content_type"),
+                    )
                 if not await connection.fetchval(
                     "SELECT EXISTS(SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1 AND id=$2 AND status=$3)",
                     session,
@@ -228,6 +266,8 @@ async def finish(session: int, turn: int, request: Request):
                     assistant,
                     data.get("references", []),
                 )
+    if status == "completed":
+        request.app.state.chat_index.pending.set()
     return {"id": str(turn)}
 
 
@@ -278,6 +318,14 @@ async def compose_context(session: int, request: Request):
     state = request.app.state
     if data.get("model") != state.models.active:
         raise HTTPException(409, "The active model changed; retry the request")
-    return await compose(
-        state, await composition_history(session, request), data["prompt"], directory(data.get("dir")), state.models.active
-    )
+    model = state.models.active
+    folder = directory(data.get("dir"))
+
+    async def prepare():
+        activity.report("history")
+        history = await composition_history(session, request)
+        return await compose(state, history, data["prompt"], folder, model)
+
+    if request.headers.get("accept") == "application/x-ndjson":
+        return progress_stream(prepare, context=True)
+    return await prepare()

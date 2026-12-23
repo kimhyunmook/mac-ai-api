@@ -2,6 +2,7 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.progress import progress_stream
 from app.core.security import require_auth
 from app.runtime.schemas import AgentRequest
 from app.services.blocking import run_blocking
@@ -42,6 +43,17 @@ async def ticket(request: Request):
         raise HTTPException(429, str(error)) from error
 
 
+def activity_stream(state, body, scope):
+    lease = state.gate.acquire()
+
+    def cleanup():
+        lease.release()
+        if scope:
+            scope.close()
+
+    return progress_stream(lambda: state.agent.run(body, state.models.active, scope), cleanup=cleanup)
+
+
 @router.post("/api/agent/chat")
 async def chat(body: AgentRequest, request: Request):
     state = request.app.state
@@ -56,6 +68,11 @@ async def chat(body: AgentRequest, request: Request):
     try:
         if scope and body.workspace is not None and body.workspace.get("dir") != scope.root:
             raise HTTPException(409, "Workspace directory changed; start a conversation for the selected folder")
+
+        if request.headers.get("accept") == "application/x-ndjson":
+            response = activity_stream(state, body, scope)
+            scope = None  # OwnedStream closes the claimed workspace after the worker exits.
+            return response
 
         async def process():
             async with state.gate.hold():

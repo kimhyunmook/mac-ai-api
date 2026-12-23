@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import admin, agent, compat, huggingface, mcp, sessions
+from app.api.turns import run_recorded
 from app.core.config import Settings
 from app.core.security import GenerationGate, authorize
 from app.datasets.hub import Hub
@@ -20,6 +21,7 @@ from app.providers.ollama import Ollama, OllamaInference
 from app.repositories.database import Database
 from app.repositories.skills import Skills
 from app.runtime.agent import AgentRuntime
+from app.services.embeddings import ChatIndex
 from app.services.models import Models
 from app.services.models import router as model_router
 from app.services.workspace import Workspace
@@ -68,6 +70,11 @@ class RequestBoundary:
                 return {"type": "http.request", "body": bytes(data), "more_body": False}
             return await receive()
 
+        if scope["path"] in ("/api/chat", "/api/agent/chat") and b"x-studio-turn" in headers:
+            parts = headers[b"x-studio-turn"].split(b":")
+            if len(parts) != 2 or any(not p.isdigit() or len(p) > 19 or not 0 < int(p) < 2**63 for p in parts):
+                return await JSONResponse({"error": "Invalid turn identifier"}, 400)(scope, receive, send)
+            return await run_recorded(self.app, scope, bounded_receive, send, tuple(map(int, parts)))
         return await self.app(scope, bounded_receive, send)
 
 
@@ -78,6 +85,7 @@ def create_app(settings=None, transport=None):
     async def lifespan(app):
         state = app.state
         state.settings = settings
+        state.active_turns = {}
         state.gate = GenerationGate()
         state.db = Database()
         state.ollama = Ollama(settings, transport)
@@ -86,6 +94,7 @@ def create_app(settings=None, transport=None):
         state.mcp = Mcp(settings, state.db)
         state.agent = AgentRuntime(settings, state.inference, state.skills, mcp=state.mcp)
         state.models = Models(settings)
+        state.chat_index = ChatIndex(state)
         state.workspace = Workspace(settings.desktop_workspace_token)
         state.training = Training(state)
         state.hub = Hub(settings)
@@ -109,6 +118,7 @@ def create_app(settings=None, transport=None):
                 await state.mcp.configure()
                 state.mcp.start_monitor()
             await state.models.load(state.db)
+            await state.chat_index.start()
             await state.training.recover()
             await state.hf_imports.recover()
             yield
@@ -122,6 +132,7 @@ def create_app(settings=None, transport=None):
             if state.models.background:
                 state.models.background.cancel()
                 await asyncio.gather(state.models.background, return_exceptions=True)
+            await state.chat_index.close()
             await state.mcp.close()
             state.workspace.close()
             await state.ollama.close()

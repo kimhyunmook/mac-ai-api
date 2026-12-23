@@ -50,6 +50,8 @@ async def choose_plan(provider, skills, body, model, context, *, desktop):
         schema["properties"]["kind"] = {"const": "chat"}
     instructions = (
         "Route the latest user request. Return one short objective and the kind. "
+        "Write the objective as one brief user-facing sentence in the user's language stating what you will do. "
+        "Do not claim success or include reasoning, secrets or file contents. "
         "chat: general questions, advice or greetings. list_files: list project files. "
         "find_files: find project implementation by name or behavior. inspect_files: read or review project files. "
         "modify_files: explicit changes to files or directories, including creating folders (폴더 생성, 만들어 줘), "

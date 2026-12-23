@@ -14,14 +14,26 @@ type Model = {
 };
 
 type Install = {
+  kind?: "chat" | "embedding";
   tag: string;
-  action?: "activate" | "download" | "provision";
+  action?: "activate" | "download" | "provision" | "disable";
   phase: "downloaded" | "checking" | "downloading" | "warming" | "ready" | "failed";
   progress: number | null;
   error: string | null;
 };
 
+export type Embedding = {
+  active: string | null;
+  enabled: boolean;
+  dimensions: number | null;
+  error: string | null;
+  indexed?: number;
+  total?: number;
+  catalog: Pick<Model, "tag" | "description" | "download_gb" | "recommended_ram_gb">[];
+};
+
 type Settings = {
+  embedding?: Embedding;
   active: string;
   catalog: Model[];
   installed: string[];
@@ -49,7 +61,12 @@ export function useModelInventory() {
     queryKey: settingsKey,
     queryFn: ({ signal }) => json<Settings>("/api/model-settings", { signal }),
     refetchOnMount: "always",
-    refetchInterval: (query) => isInstalling(query.state.data?.job) ? 1600 : false,
+    refetchInterval: (query) => {
+      const { job, embedding } = query.state.data ?? {};
+      if (isInstalling(job)) return 1600;
+      if (embedding?.enabled && embedding.error) return 15000;
+      return embedding?.enabled && (embedding.indexed ?? 0) < (embedding.total ?? 0) ? 3000 : false;
+    },
     refetchIntervalInBackground: true,
   });
 }
@@ -58,11 +75,11 @@ export function useModelSettings() {
   const query = useModelInventory();
   const client = useQueryClient();
   const selection = useMutation({
-    mutationFn: (request: { tag: string; action: "download" | "activate" }) => json("/api/model-settings", post(request)),
+    mutationFn: (request: { tag: string; action: "download" | "activate" | "disable"; kind?: "embedding" }) => json("/api/model-settings", post(request)),
     onMutate: () => client.cancelQueries({ queryKey: settingsKey }),
-    onSuccess: (_, { tag, action }) => {
+    onSuccess: (_, { tag, action, kind }) => {
       client.setQueryData<Settings>(settingsKey, (current) => current && {
-        ...current, job: { tag, action, phase: "checking", progress: null, error: null },
+        ...current, job: { tag, action, kind, phase: "checking", progress: null, error: null },
       });
       void client.invalidateQueries({ queryKey: settingsKey });
     },

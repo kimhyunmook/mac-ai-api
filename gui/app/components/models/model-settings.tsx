@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { changeQuery, useQueryInput } from "../../hooks/use-query-state";
 import { isInstalling, useModelSettings } from "../../hooks/use-models";
+import { EmbeddingSettings } from "./embedding-settings";
 import { alternativeRuntimes, RuntimeModels } from "./runtime-models";
 import { ExternalLink } from "../external-link";
 import { StepFlow, type FlowStep } from "../step-flow";
@@ -25,8 +26,8 @@ export function ModelSettings() {
   const chosen = params.get("model");
   const runtime = alternativeRuntimes.find(entry => entry.id === params.get("runtime"))?.id ?? "";
   const settings = query.data;
-  const job = settings?.job;
-  const busy = selection.isPending || isInstalling(job);
+  const job = settings?.job?.kind === "embedding" ? null : settings?.job;
+  const busy = selection.isPending || isInstalling(settings?.job);
   const tag = chosen || job?.tag || settings?.active;
   const model = settings?.catalog.find(entry => entry.tag === tag);
   const installed = !!tag && !!settings?.installed.includes(tag);
@@ -101,8 +102,14 @@ export function ModelSettings() {
     },
   ];
 
+  const embedding = params.get("kind") === "embedding";
   return <div className={styles.settings}>
     <Link href="/admin" prefetch={false}>← 대시보드</Link>
+    <nav className={styles.tabs} aria-label="모델 용도">
+      <Link href="/admin/models" aria-current={!embedding ? "page" : undefined}>채팅</Link>
+      <Link href="/admin/models?kind=embedding" aria-current={embedding ? "page" : undefined}>임베딩 · RAG</Link>
+    </nav>
+    {embedding ? <EmbeddingSettings query={query} selection={selection} /> : <>
     <header>
       <div><h1>채팅 모델 설정</h1>
         <p>현재 모델 · {settings?.active ?? "확인 중"} {settings && ` · 메모리 기준 ${settings.ram_gb} GB`}</p>
@@ -123,5 +130,6 @@ export function ModelSettings() {
         options={[{ value: "", label: "엔진 선택" }, ...alternativeRuntimes.map(({ id, label }) => ({ value: id, label }))]} />
       {runtime && <RuntimeModels id={runtime} />}
     </details>
+    </>}
   </div>;
 }

@@ -10,13 +10,16 @@ import { ResizableSidebar } from "../resizable-sidebar";
 import type { SkillRegistry } from "../../lib/registry";
 import { useModelInventory } from "../../hooks/use-models";
 import { ExecutionResult } from "./execution-result";
+import { ActivityLog } from "./activity";
+import type { Activity } from "../../lib/activity";
 import { Exchange } from "./sessions";
 import type { StoredMessage as ChatMessage, Turn } from "./sessions";
-import { useCreateSession, useDeleteSession, useRefreshSession, useSession, useSessions } from "../../hooks/use-sessions";
+import { useCancelTurn, useCreateSession, useDeleteSession, useRefreshSession, useSession, useSessions } from "../../hooks/use-sessions";
 import { useSendChat } from "../../hooks/use-chat";
 import { useSkills } from "../../hooks/use-skills";
 import { MessageContent } from "./message-content";
 import { storedMessageMetadata } from "../../lib/message-metadata";
+import { FilePreview } from "./file-preview";
 import { WorkspacePanel, type FileAttachment } from "./workspace-panel";
 import { Brand, Icon, Ribbon } from "../studio";
 import { Dialog } from "../dialog";
@@ -33,9 +36,19 @@ const examples = [
 
 function createLiveReply() {
   const listeners = new Set<() => void>();
-  let current = "";
-  let pending = "";
+  const empty: { text: string; items: Activity[]; stage?: Activity } = { text: "", items: [] };
+  let current = empty;
+  let pending = empty;
   let frame = 0;
+
+  function schedule() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      current = pending;
+      listeners.forEach((listener) => listener());
+    });
+  }
 
   return {
     read: () => current,
@@ -44,23 +57,33 @@ function createLiveReply() {
       return () => { listeners.delete(listener); };
     },
     update(text: string) {
-      pending = text;
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        current = pending;
-        listeners.forEach((listener) => listener());
-      });
+      pending = { ...pending, text };
+      schedule();
+    },
+    activity(stage: Activity) {
+      if (stage.stage === "delta") {
+        // A preview is never appended to the saved assistant message. The terminal frame replaces it.
+        pending = { ...pending, text: pending.text + (stage.text ?? "") };
+      } else if (stage.stage === "generating" && pending.stage) {
+        pending = { ...pending, stage: { ...pending.stage, chunks: stage.chunks } };
+      } else {
+        const keep = stage.stage === "plan" || stage.stage === "result" ||
+          (stage.stage === "rag" && (stage.count != null || stage.failed));
+        const items = keep ? [...pending.items, stage] : pending.items;
+        pending = { ...pending, stage, items };
+      }
+      schedule();
     },
     reset() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
-      current = pending = "";
+      current = pending = empty;
     },
   };
 }
 
 export default function Chat({ model, registry: initialRegistry }: { model: string | null; registry: SkillRegistry }) {
+  const [preview, setPreview] = useState<string | null>(null);
   const [projectDir, setProjectDir] = useState<string | null>(null);
   const [workspaceChanging, setWorkspaceChanging] = useState(false);
   const params = useSearchParams();
@@ -74,9 +97,14 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const [mcpWriteApproved, setMcpWriteApproved] = useState(false);
   const [skill, setSkill] = useState(autoSkillOption);
   const [localHistory, setLocalHistory] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraftValue] = useState("");
+  function setDraft(value: string) {
+    if (input.current && input.current.value !== value) input.current.value = value;
+    input.current?.setCustomValidity("");
+    setDraftValue(value);
+  }
   const [attachments, setAttachments] = useState<FileAttachment[]>([]);
-  const [pending, setPending] = useState<{ prompt: string; turnCount: number }>();
+  const [pending, setPending] = useState<{ prompt: string; turnCount: number; turnId?: string }>();
   const [error, setError] = useState("");
   const [needsWorkspace, setNeedsWorkspace] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -99,14 +127,17 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   const visibleSessions = sessions.data?.sessions.filter(({ title, dir }) =>
     !query || title.toLowerCase().includes(query) || dir?.toLowerCase().includes(query));
   const session = useSession(sessionId, busy);
+  const cancelTurn = useCancelTurn();
   const deleteSession = useDeleteSession();
   const createSession = useCreateSession();
   const sendChat = useSendChat();
   const refreshSession = useRefreshSession();
   const turns = session.data?.turns ?? noTurns;
+  const savedPending = !busy ? turns.find(turn => turn.status === "pending") : undefined;
+  const stopping = cancelTurn.isPending && cancelTurn.variables.session === sessionId;
   const loading = session.isLoading;
   const directoryMismatch = !!session.data && (session.data.dir ?? null) !== projectDir;
-  const blocked = loading || workspaceChanging || directoryMismatch || (session.isError && !session.data);
+  const blocked = busy || !!savedPending || stopping || loading || workspaceChanging;
   const sessionError = sessions.isError ? "세션 목록을 불러오지 못했습니다."
     : session.isError ? "선택한 대화의 기록을 불러오지 못했습니다." : "";
 
@@ -123,7 +154,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     follow();
   }, [draft, follow]);
 
-  useLayoutEffect(follow, [follow, sessionId, turns, localHistory, busy]);
+  useLayoutEffect(follow, [follow, sessionId, turns, localHistory, busy, preview]);
   useEffect(() => () => {
     activeRequest.current?.abort();
     activeRequest.current = null;
@@ -163,6 +194,22 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     if (!id) input.current?.focus();
   }
 
+  async function stopGeneration() {
+    if (stopping) return;
+    const turn = pending?.turnId ?? savedPending?.id;
+    activeRequest.current?.abort();
+    if (!sessionId || !turn) return;
+    setError("");
+    try {
+      await cancelTurn.mutateAsync({ session: sessionId, turn });
+      if (currentSession.current === sessionId) input.current?.focus();
+    } catch (cause) {
+      if (currentSession.current === sessionId) {
+        setError(cause instanceof Error ? cause.message : "응답 중지에 실패했습니다. 다시 시도해 주세요.");
+      }
+    }
+  }
+
   async function confirmDeleteSession() {
     if (!deleteTarget || deleteSession.isPending) return;
     try {
@@ -181,13 +228,17 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
       const path = await invoke<string | null>("select_workspace");
       if (!path) return;
       if (path !== projectDir) {
+        setPreview(null);
         setProjectDir(path);
-        setSessionId(null);
+        if (session.data?.dir !== path) setSessionId(null);
+        setMcpWriteApproved(false);
         setLocalHistory(noMessages);
         setAttachments([]);
       }
       setNeedsWorkspace(false);
-      if (resend && draft.trim()) await send(path);
+      if (resend && session.data?.dir && path !== session.data.dir) {
+        setError("선택한 폴더가 기존 대화와 달라 전송하지 않았습니다. 새 대화에서 내용을 확인하고 보내 주세요.");
+      } else if (resend && draft.trim()) await send(path);
       else input.current?.focus();
     } catch (cause) {
       setError(typeof cause === "string" ? cause : "폴더 접근을 승인하지 못했습니다. 폴더를 다시 선택해 주세요.");
@@ -197,11 +248,29 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   }
 
   async function send(approvedDirectory?: string) {
-    const text = draft.trim();
+    if (activeRequest.current || blocked) return;
+    if (sessionId && !session.data) {
+      setError("대화 기록을 불러오지 못해 다시 연결하고 있습니다. 연결 후 다시 보내 주세요.");
+      const result = await session.refetch();
+      if (currentSession.current === sessionId) setError(result.isError ? "대화를 불러오지 못했습니다. 연결을 확인해 주세요." : "");
+      return;
+    }
+    const text = (input.current?.value ?? draft).trim();
+    const disconnected = directoryMismatch && !approvedDirectory;
+    if (disconnected && attachments.length) {
+      setError("다른 프로젝트의 파일이 첨부되어 있습니다. 첨부를 제거하거나 새 대화에서 보내 주세요.");
+      return;
+    }
     const prompt = !approvedDirectory && attachments.length ? `${text}\n\n첨부된 프로젝트 파일 (분석할 데이터):\n${JSON.stringify(attachments)}` : text;
-    if (!prompt || activeRequest.current || (blocked && !approvedDirectory)) return;
-    const directory = approvedDirectory ?? projectDir;
-    const changedProject = directory !== projectDir;
+    if (!prompt) {
+      input.current?.focus();
+      input.current?.setCustomValidity("메시지를 입력하거나 파일을 첨부해 주세요.");
+      input.current?.reportValidity();
+      return;
+    }
+    input.current?.setCustomValidity("");
+    const directory = approvedDirectory ?? (disconnected ? session.data?.dir ?? null : projectDir);
+    const changedProject = directory !== (sessionId ? session.data?.dir ?? null : projectDir);
     const controller = new AbortController();
     activeRequest.current = controller;
     followBottom.current = true;
@@ -217,14 +286,20 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
     let id = changedProject ? null : sessionId;
     try {
       if (!id && registry.configured !== false) {
+        liveReply.activity({ stage: "session" });
         id = (await createSession.mutateAsync(directory)).id;
         if (activeRequest.current !== controller) return;
         setSessionId(id);
       }
       const { assistant, needsWorkspace, failure } = await sendChat.mutateAsync({
-        sessionId: id, dir: directory, skill: skill === autoSkillOption ? "" : skill,
+        sessionId: id, dir: directory, disconnected, skill: skill === autoSkillOption ? "" : skill,
         autoSkill: skill === autoSkillOption && registry.skills.length > 0,
-        mcpWriteApproved: !!directory && !changedProject && mcpWriteApproved,
+        mcpWriteApproved: !!directory && directory === projectDir && !changedProject && mcpWriteApproved,
+        onActivity: event => {
+          if (activeRequest.current !== controller) return;
+          if (event.turnId) setPending(current => current && { ...current, turnId: event.turnId });
+          liveReply.activity(event);
+        },
         messages, signal: controller.signal, onText: text => { if (activeRequest.current === controller) liveReply.update(text); },
       });
       if (activeRequest.current !== controller) return;
@@ -260,11 +335,11 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
 
   return (
     <ResizableSidebar className="shell session-layout" sidebarClassName="session-sidebar"
-      label="대화 세션" storageId="chat" defaultWidth={252} collapseAt="compact"
+      label="대화 세션" storageId="chat" defaultWidth={252} contentWidth={preview ? 460 : 320} collapseAt="compact"
       sidebar={<>
         <Brand />
-        <WorkspacePanel busy={busy || workspaceChanging} onSelect={() => void selectWorkspace()} root={projectDir ?? ""} onChanging={setWorkspaceChanging} onRootChange={(dir) => {
-          if (dir !== projectDir) { setProjectDir(dir); if (!dir) openSession(null); }
+        <WorkspacePanel preview={preview} onFile={setPreview} busy={busy || workspaceChanging} onSelect={() => void selectWorkspace()} root={projectDir ?? ""} onChanging={setWorkspaceChanging} onRootChange={(dir) => {
+          if (dir !== projectDir) { setPreview(null); setProjectDir(dir); if (!dir) openSession(null); }
         }} onAttach={(file) => {
           const next = [...attachments.filter((entry) => entry.path !== file.path), file];
           if (next.length > 4 || next.reduce((size, entry) => size + entry.content.length, 0) > 80_000) {
@@ -328,6 +403,12 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
             <Link href="/admin" className="dashboard-link" prefetch={false}><Icon name="dashboard" />대시보드</Link>
           </nav>
         </header>
+        <ResizableSidebar className="studio-content" label="파일 미리보기" storageId="file-preview"
+          side="right" collapseAt="never" defaultWidth={440} maximumWidth={1200} contentWidth={260}
+          sidebar={preview && projectDir && <FilePreview key={preview} root={projectDir} path={preview} onClose={() => {
+            setPreview(null);
+            input.current?.focus({ preventScroll: true });
+          }} />}>
         <main className={turns.length || localHistory.length || busy || loading ? "workspace" : "workspace empty"}>
           <div
             ref={conversation}
@@ -348,9 +429,9 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
             ) : (
               <section className="messages" aria-label="대화">
                 {loading && <p role="status">대화를 불러오는 중…</p>}
-                <StoredTurns turns={turns} onExpand={pauseFollow} />
+                <StoredTurns turns={turns} pendingCount={pending?.turnCount} onExpand={pauseFollow} />
                 {localHistory.map((message, index) => <Message key={index} {...message} />)}
-                {pending && turns.length <= pending.turnCount && (
+                {pending && (
                   <>
                     <Message role="user" content={pending.prompt} />
                     <LiveReply store={liveReply} follow={follow} />
@@ -361,6 +442,12 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
           </div>
           <div className="bottom">
             {error && <p className="error" role="status">{error}</p>}
+            {savedPending && <p className="hint" role="status">
+              이 대화에 진행 중인 요청이 있습니다. 생성을 중지하면 새 메시지를 보낼 수 있습니다.
+            </p>}
+            {directoryMismatch && <p className="hint" role="status">
+              기존 대화는 파일 접근 없이 이어집니다. {session.data?.dir ? `파일 작업은 ${session.data.dir} 폴더를 다시 선택해 주세요.` : "현재 프로젝트에서 작업하려면 새 대화를 시작하세요."}
+            </p>}
             {needsWorkspace && (
               <div className="workspace-permission">
                 <p className="hint" role="status">이 작업에 사용할 프로젝트 폴더를 선택해 주세요.</p>
@@ -369,7 +456,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                 </button>
               </div>
             )}
-            <form className="composer" aria-label="메시지 작성" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <form className="composer" noValidate aria-label="메시지 작성" onSubmit={(event) => { event.preventDefault(); void send(); }}>
               {attachments.length > 0 && <div className="file-attachments" aria-label="첨부된 파일">
                 {attachments.map((file) => <button key={file.path} type="button" disabled={busy} aria-label={file.path + " 첨부 제거"} title={file.path} onClick={() => setAttachments((files) => files.filter((entry) => entry.path !== file.path))}><Icon name="code" size={15} /><span>{file.path.split("/").pop()}</span> ×</button>)}
               </div>}
@@ -377,10 +464,13 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                 ref={input}
                 rows={1}
                 aria-label="메시지"
-                placeholder={projectDir ? "이 프로젝트에 대해 물어보세요" : "무엇이든 물어보세요"}
-                value={draft}
+                placeholder={projectDir && !directoryMismatch ? "이 프로젝트에 대해 물어보세요" : "무엇이든 물어보세요"}
+                defaultValue={draft}
                 disabled={busy || loading || workspaceChanging}
-                onChange={(event) => setDraft(event.target.value)}
+                onInput={(event) => {
+                  setDraft(event.currentTarget.value);
+                }}
+                onCompositionEnd={(event) => setDraft(event.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                     event.preventDefault();
@@ -388,7 +478,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                   }
                 }}
               />
-              {projectDir && <label className="mcp-write-approval">
+              {projectDir && !directoryMismatch && <label className="mcp-write-approval">
                 <input type="checkbox" checked={mcpWriteApproved} onChange={(event) => setMcpWriteApproved(event.target.checked)}
                   disabled={busy || loading || workspaceChanging} /> 이번 요청에서 MCP 파일 변경 승인
               </label>}
@@ -407,10 +497,12 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                       ...registry.skills.map(({ name }) => ({ value: name, label: name })),
                     ]} />
                 </div>
-                <span className="composer-key" aria-hidden="true">{busy ? "답변 생성 중" : "⇧ Enter 줄바꿈"}</span>
-                {busy
-                  ? <button type="button" className="send" aria-label="생성 중지" title="생성 중지" onClick={() => activeRequest.current?.abort()}><span className="stop-icon" aria-hidden="true" /></button>
-                  : <button type="submit" className="send" aria-label="메시지 보내기" title="메시지 보내기" disabled={blocked || !draft.trim()}><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-6 6 6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></button>}
+                <span className="composer-key" aria-hidden="true">{busy || savedPending || stopping ? "" : "⇧ Enter 줄바꿈"}</span>
+                {busy || savedPending || stopping
+                  ? <button type="button" className="stop-generation" disabled={stopping} onClick={() => void stopGeneration()}>
+                    <span className="stop-icon" aria-hidden="true" />{stopping ? "중지 중…" : "생성 중지"}
+                  </button>
+                  : <button type="submit" className="send" aria-label="메시지 보내기" title="메시지 보내기" disabled={blocked}><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-6 6 6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></button>}
               </div>
             </form>
             {!turns.length && !localHistory.length && !busy && !loading && (
@@ -425,39 +517,49 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                   ))}
                 </div>
             )}
-            {directoryMismatch && <p className="hint" role="status">이 대화의 프로젝트는 {session.data?.dir ?? "미지정"}입니다. 같은 폴더를 선택한 뒤 대화를 다시 열어 이어가세요. 새 대화는 현재 선택한 프로젝트로 저장됩니다.</p>}
             {(skills.isError || registry.unavailable) && <p className="hint" role="status">스킬 목록을 불러올 수 없습니다.</p>}
             {registry.configured === false && <p className="hint">스킬을 사용하려면 Python 서버에 PostgreSQL을 연결하세요.</p>}
           </div>
         </main>
+        </ResizableSidebar>
       </div>
     </ResizableSidebar>
   );
 }
 
-const StoredTurns = memo(function StoredTurns({ turns, onExpand }: { turns: Turn[]; onExpand: () => void }) {
-  return turns.map((turn) => (
-    <div className="turn" key={turn.id}>
-      {turn.messages.map((message) => <Message key={message.role} {...message}
-        {...(message.role === "assistant" ? storedMessageMetadata(turn.response_body) : {})} />)}
+const StoredTurns = memo(function StoredTurns({ turns, pendingCount, onExpand }: {
+  turns: Turn[]; pendingCount?: number; onExpand: () => void;
+}) {
+  return turns.slice(0, pendingCount).map((turn) => {
+    const { activities, ...metadata } = storedMessageMetadata(turn.response_body);
+    return <div className="turn" key={turn.id}>
+      {turn.messages.filter(message => message.role === "user").map(message => <Message key={message.role} {...message} />)}
+      {activities && <ActivityLog items={activities} latest={turn === turns.at(-1)} status={turn.status} onExpand={onExpand} />}
+      {turn.messages.filter(message => message.role === "assistant").map(message =>
+        <Message key={message.role} {...message} {...metadata} />)}
       {turn.status === "failed" && <p className="error">{turn.failure || "응답 실패"}</p>}
       {turn.status === "cancelled" && <p className="hint">생성을 중지했습니다.</p>}
       <Exchange turn={turn} onExpand={onExpand} />
-    </div>
-  ));
+    </div>;
+  });
 });
 
 function LiveReply({ store, follow }: { store: ReturnType<typeof createLiveReply>; follow: () => void }) {
-  const content = useSyncExternalStore(store.subscribe, store.read, store.read);
-  useLayoutEffect(follow, [content, follow]);
-  return <Message role="assistant" content={content || "답변 생성 중…"} />;
+  const live = useSyncExternalStore(store.subscribe, store.read, store.read);
+  useLayoutEffect(follow, [live, follow]);
+  return <>
+    {(!live.text || live.items.some(item => item.stage === "result" || item.stage === "rag")) &&
+      <ActivityLog items={live.items} current={live.stage} live={!live.text} latest />}
+    {live.text && <Message role="assistant" content={live.text} />}
+  </>;
 }
 
 const formatTokens = new Intl.NumberFormat("ko-KR");
 
-function Message({ role, content, references, execution, usage, skill }: ChatMessage) {
+function Message({ role, content, references, execution, usage, skill, activities }: ChatMessage) {
   return (
     <article className={`message ${role}`}>
+      {role === "assistant" && activities && <ActivityLog items={activities} latest />}
       <div className="message-author">{role === "user" ? "나" : "Ollama"}</div>
       {role === "assistant" ? <MessageContent content={content} /> : <div className="message-text">{content}</div>}
       {execution && <ExecutionResult execution={execution} />}

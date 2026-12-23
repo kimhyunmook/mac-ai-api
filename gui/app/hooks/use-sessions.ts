@@ -2,7 +2,7 @@
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session, SessionDetail } from "../components/chat/sessions";
-import { json } from "./api";
+import { json, post } from "./api";
 
 const listKey = ["sessions", "list"] as const;
 
@@ -49,6 +49,17 @@ export function useDeleteSession() {
     onSuccess: (_result, id) => {
       client.removeQueries({ queryKey: detailOptions(id).queryKey });
       void client.invalidateQueries({ queryKey: listKey });
+    },
+  });
+}
+
+export function useCancelTurn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ session, turn }: { session: string; turn: string }) =>
+      json<{ id: string; status: "cancelled" }>(`/api/sessions/${session}/turns/${turn}/cancel`, post({})),
+    onSettled: async (_data, _error, { session }) => {
+      await client.invalidateQueries({ queryKey: detailOptions(session).queryKey });
     },
   });
 }

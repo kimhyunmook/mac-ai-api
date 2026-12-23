@@ -1,3 +1,4 @@
+from app.runtime import activity
 from app.runtime.run_state import execution
 from app.services.agent_task import Task, evidence
 from app.services.blocking import run_blocking
@@ -32,6 +33,9 @@ async def direct_file_request(body, run, executor):
     if write:
         tool, path, content = write
         run.task = Task(kind="modify_files", objective=f"{tool}: {path}"[:300])
+        action = {"create_directory": "폴더를 만들겠습니다", "create_file": "파일을 만들겠습니다",
+                  "append_file": "파일 끝에 내용을 추가하겠습니다"}[tool]
+        activity.report("plan", kind=run.task.kind, objective=f"{path[:250]} {action}.")
         if scope is None:
             return run.result(
                 "이 파일 작업은 Tauri 앱에서 프로젝트 폴더를 선택한 뒤 실행할 수 있습니다.",
@@ -99,6 +103,7 @@ async def direct_file_request(body, run, executor):
                 None,
             )
         if target:
+            activity.report("plan", kind="inspect_files", objective=f"{target[:280]} 파일을 읽겠습니다.")
             if scope and scope.fd is None:
                 return run.request_workspace()
             output = await run_blocking(read_named, scope, target, run.model)

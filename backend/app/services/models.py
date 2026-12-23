@@ -4,6 +4,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.security import require_auth
+from app.services.embeddings import CATALOG
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -23,6 +24,11 @@ class Models:
 
     async def provision(self, state, tag, action="provision"):
         try:
+            embedding = self.job.get("kind") == "embedding"
+            if action == "disable":
+                await state.chat_index.configure(tag, False)
+                self.job.update(phase="ready")
+                return
             if tag not in await state.ollama.installed():
                 if action == "activate":
                     self.job.update(phase="failed", error="설치된 모델을 찾지 못했습니다. 다시 다운로드하세요.")
@@ -47,9 +53,16 @@ class Models:
                 if not success:
                     raise ValueError("Pull did not finish")
             if action == "download":
+                if embedding and tag == state.chat_index.active:
+                    state.chat_index.pending.set()
                 self.job.update(phase="downloaded", progress=None)
                 return
             self.job.update(phase="warming", progress=None)
+            if embedding:
+                async with asyncio.timeout(90):
+                    await state.chat_index.configure(tag, True)
+                self.job.update(phase="ready")
+                return
             while state.gate.busy:
                 await asyncio.sleep(0.1)
             async with state.gate.hold():
@@ -94,6 +107,7 @@ async def settings(request: Request):
     return {
         "active": state.models.active,
         "job": state.models.job,
+        "embedding": await state.chat_index.status(),
         "catalog": catalog,
         "installed": installed,
         "ollama_available": available,
@@ -110,18 +124,28 @@ async def select(request: Request):
         raise HTTPException(400, "Provide model settings")
     tag = body.get("tag")
     action = body.get("action", "provision")
-    if action not in ("provision", "download", "activate"):
+    kind = body.get("kind", "chat")
+    if kind not in ("chat", "embedding"):
+        raise HTTPException(400, "Invalid model kind")
+    disable = kind == "embedding" and action == "disable"
+    if not disable and action not in ("provision", "download", "activate"):
         raise HTTPException(400, "Invalid model action")
     if not isinstance(tag, str):
         raise HTTPException(400, "Provide a model tag")
-    needed = await state.db.require().fetchval("SELECT recommended_ram_gb FROM mac_ai.model_catalog WHERE tag=$1", tag)
+    pool = state.db.require()
+    if kind == "embedding":
+        if tag not in CATALOG or (disable and tag != state.chat_index.active):
+            raise HTTPException(400, "임베딩 모델을 확인해 주세요.")
+        needed = 0 if disable else CATALOG[tag][1]
+    else:
+        needed = await pool.fetchval("SELECT recommended_ram_gb FROM mac_ai.model_catalog WHERE tag=$1", tag)
     if needed is None:
         raise HTTPException(404, "추천 목록에 있는 모델만 선택할 수 있습니다.")
     if needed > state.models.ram_gb:
         raise HTTPException(422, "이 맥의 메모리 권장 범위를 넘는 모델입니다.")
     if state.models.background and not state.models.background.done():
         raise HTTPException(409, "다른 모델을 준비하는 중입니다.")
-    state.models.job = {"tag": tag, "action": action, "phase": "checking", "progress": None, "error": None}
+    state.models.job = {"kind": kind, "tag": tag, "action": action, "phase": "checking", "progress": None, "error": None}
     state.models.background = asyncio.create_task(state.models.provision(state, tag, action))
     return {"status": "accepted"}
 

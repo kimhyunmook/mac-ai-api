@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 # Tables owned by the application migrations must remain available on restart.
 PROTECTED = frozenset(
     """
-    chat_sessions chat_turns chat_messages skills skill_resources tools skill_tools
+    chat_sessions chat_turns chat_messages chat_embeddings embedding_settings skills skill_resources tools skill_tools
     model_catalog model_settings runtime_model_catalog datasets dataset_versions
     training_jobs trained_model_versions hf_import_jobs mcp_servers mcp_tool_events
     _sqlx_migrations

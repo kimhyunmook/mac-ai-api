@@ -1,4 +1,8 @@
+import { isActivity, type Activity } from "./activity";
+
 export type ReplyFrame = {
+  activity?: Activity;
+  activities?: Activity[];
   message?: { content?: string };
   done?: boolean;
   done_reason?: string;
@@ -11,6 +15,8 @@ export type ReplyFrame = {
   partial?: boolean;
 };
 
+export class TurnCancelled extends Error {}
+
 export function parseFrame(line: string): ReplyFrame {
   let frame;
   try {
@@ -19,12 +25,14 @@ export function parseFrame(line: string): ReplyFrame {
     throw new Error("응답 데이터 형식이 올바르지 않습니다.");
   }
   if (!frame || typeof frame !== "object" || Array.isArray(frame)
+      || (frame.activity !== undefined && !isActivity(frame.activity))
       || (frame.done !== undefined && typeof frame.done !== "boolean")
       || (frame.message?.content != null && typeof frame.message.content !== "string")
       || (frame.references_read != null && (!Array.isArray(frame.references_read)
         || frame.references_read.some((item: unknown) => typeof item !== "string")))) {
     throw new Error("응답 필드 형식이 올바르지 않습니다.");
   }
+  if (frame.cancelled === true && frame.error) throw new TurnCancelled("응답 생성을 중지했습니다.");
   if (frame.error) throw new Error(typeof frame.error === "string" ? frame.error : "모델 응답 오류입니다.");
   return frame;
 }
@@ -37,7 +45,7 @@ export function replyFailure(frame: ReplyFrame) {
 }
 
 // Both consumers must agree on UTF-8 boundaries and the single terminal frame.
-export function replyStream(onText?: (text: string) => void) {
+export function replyStream(onText?: (text: string) => void, onActivity?: (event: Activity) => void) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
   let content = "";
@@ -47,6 +55,7 @@ export function replyStream(onText?: (text: string) => void) {
     if (!line.trim()) return;
     const frame = parseFrame(line);
     if (terminal) throw new Error("완료 뒤에 추가 응답이 도착했습니다.");
+    if (frame.activity) onActivity?.(frame.activity);
     if (frame.message?.content) {
       content += frame.message.content;
       onText?.(content);

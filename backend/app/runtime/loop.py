@@ -3,6 +3,7 @@ import json
 
 from fastapi import HTTPException
 
+from app.runtime import activity
 from app.runtime.run_state import execution
 from app.services.agent_review import review_changes
 from app.services.tools import MUTATIONS, READ_ONLY
@@ -63,13 +64,20 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
                 "Tool conversation exceeds context budget. Narrow the request or increase AI_CONTEXT_TOKENS.",
             )
         try:
-            assistant = await provider.complete(
-                model,
-                messages,
-                context=context,
-                output_tokens=settings.output_tokens(context),
-                tools=tools if offered else None,
-            )
+            # Tool rounds may contain rejected drafts. Only preview unconstrained public chat.
+            plain = not offered and not events and (not task or task.kind == "chat")
+            activity.report("answer" if plain else "model", round=round_index + 1)
+            token = activity.public_answer.set(plain)
+            try:
+                assistant = await provider.complete(
+                    model,
+                    messages,
+                    context=context,
+                    output_tokens=settings.output_tokens(context),
+                    tools=tools if offered else None,
+                )
+            finally:
+                activity.public_answer.reset(token)
         except HTTPException as error:
             if events:
                 return run.result(
@@ -128,6 +136,7 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
                     )
                 completion_reviews += 1
                 try:
+                    activity.tool_activity("review_completion", {})
                     review = await review_changes(
                         provider,
                         model,
@@ -150,6 +159,7 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
                         "result": review.model_dump(),
                     }
                 )
+                activity.tool_activity("review_completion", {}, review.model_dump())
                 if not review.complete:
                     if not offered:
                         return run.result(
@@ -193,6 +203,7 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
         messages.append({"role": "assistant", "content": assistant.get("content") or "", "tool_calls": calls})
         for name, args in normalized:
             if name == "finish_exploration" and task and task.explores:
+                activity.tool_activity(name, {})
                 try:
                     if len(calls) != 1:
                         raise ValueError("Call finish_exploration alone after seeing preceding results")
@@ -208,9 +219,11 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
                             },
                         }
                     )
+                    activity.tool_activity(name, {}, events[-1]["result"])
                     run.references[:] = discovery["files"]
                     return run.result(discovery["answer"], discovery)
                 except ValueError as error:
+                    activity.tool_activity(name, {}, {"error": True, "code": "EVIDENCE_REQUIRED"})
                     invalid_finishes += 1
                     value = {
                         "error": str(error),
