@@ -20,4 +20,4 @@ curl --fail-with-body "$AI_API_URL/api/chat" \
 
 답변은 `message.content`에 들어 있습니다. 줄 단위 JSON 스트리밍은 `"stream":true`와 `curl -N`을 사용하세요. 대화를 이어갈 때는 이전 메시지도 `messages` 배열에 포함하세요. 다른 설치 모델을 쓰려면 Python 서버 시작 전에 `OLLAMA_MODEL`을 설정하고 요청의 `model`도 같은 이름으로 바꾸세요.
 
-[앱 구조](../agent.md) · [Ollama 라우트](../backend/app/api/compat.py) · [Ollama Chat API](https://docs.ollama.com/api/chat)
+[앱 구조](../agent.md) · [Ollama 라우트](../ai/app/api/compat.py) · [Ollama Chat API](https://docs.ollama.com/api/chat)

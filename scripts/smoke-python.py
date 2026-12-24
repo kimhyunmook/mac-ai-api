@@ -29,7 +29,7 @@ async def main():
     with tempfile.TemporaryDirectory(prefix='mac-ai-python-smoke-') as folder:
         log=Path(folder)/'service.log'
         with log.open('wb') as output:
-            process=subprocess.Popen(command,cwd=root/'backend',env=environment,stdout=output,stderr=subprocess.STDOUT)
+            process=subprocess.Popen(command,cwd=root/'ai',env=environment,stdout=output,stderr=subprocess.STDOUT)
         try:
             async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{port}',headers={'Authorization':'Bearer '+environment['AI_API_KEY']},timeout=180,trust_env=False) as client:
                 for _ in range(150):

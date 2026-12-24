@@ -8,7 +8,7 @@ Python 3.12 환경은 `uv`로 관리합니다. `uv`가 없다면 macOS에서 `br
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
-uv sync --locked --project backend
+uv sync --locked --project ai
 cd gui
 npm ci
 export PATH="$PWD/node_modules/node/bin:$PATH"
@@ -16,9 +16,17 @@ npm ci --prefix ../server
 npm run build --prefix ../server
 ```
 
-이번 전환에서는 `backend/.venv`와 프로젝트 안의 Python 3.12를 설치해 두었습니다. 기존 `.env`를 그대로 사용합니다. 새 환경은 [.env.example](.env.example)을 참고해 API 키와 DB 연결을 설정하세요. 비밀 키는 앱 번들에 넣지 않습니다.
+이번 전환에서는 `ai/.venv`와 프로젝트 안의 Python 3.12를 설치해 두었습니다. 기존 `.env`를 그대로 사용합니다. 새 환경은 [.env.example](.env.example)을 참고해 API 키와 DB 연결을 설정하세요. 비밀 키는 앱 번들에 넣지 않습니다.
 
 Ollama 앱과 PostgreSQL Docker 컨테이너를 먼저 실행하세요. 현재 사용 중인 컨테이너 이름은 `distracted_murdock`입니다. `docker ps -a`로 실제 이름을 확인할 수 있습니다. 이미 실행 중인 Ollama에 `ollama serve`를 중복 실행하지 마세요. 첫 설치 또는 업그레이드 전 [Prisma 전환 및 백업 절차](docs/nest-migration.md)를 따르세요. 앱은 마이그레이션을 자동 실행하지 않습니다.
+
+## 로컬 소유자 로그인
+
+기존 설치를 업데이트할 때는 DB를 백업하고 [마이그레이션 절차](docs/nest-migration.md)에 따라 `server`에서 `npx --no-install prisma migrate deploy`를 실행하세요. `3_owner_login`은 소유자와 로그인 세션 테이블을 추가합니다.
+
+앱 또는 [로그인 화면](http://127.0.0.1:3000/login)에서 처음 한 번 소유자 계정을 만듭니다. 기본 비밀번호는 없습니다. 아이디는 문자·숫자·점·밑줄·하이픈 3~40자, 비밀번호는 12~128자입니다. 기존 대화와 프로젝트를 모두 볼 수 있는 단일 계정이며, 설정 전에는 이 Mac에서 먼저 등록한 사람이 소유자가 되므로 설치 직후 직접 등록하세요.
+
+로그인은 12시간 유지됩니다. AI Studio와 대시보드 상단의 로그아웃으로 현재 세션을 폐기할 수 있습니다. 웹과 데스크톱은 같은 계정을 사용하며 각각 로그인합니다. 비밀번호 재설정 화면은 없습니다. 외부 도구가 루프백 NestJS API를 직접 호출할 때는 기존 API 키가 필요합니다. API 키를 로그인 비밀번호로 사용하지 마세요.
 
 ## 루트에서 전체 서버 실행
 
@@ -93,8 +101,8 @@ npm run desktop:bundle-local
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
-backend/.venv/bin/pytest backend/tests
-backend/.venv/bin/ruff check backend
+ai/.venv/bin/pytest ai/tests
+ai/.venv/bin/ruff check backend
 cd gui
 npm run typecheck
 npm run build
@@ -102,7 +110,7 @@ node --test scripts/desktop-ports.test.mjs
 cargo check --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-[서버 분리 문서](docs/nest-migration.md)의 통합 테스트는 별도 임시 DB에서만 실행합니다. 실제 Ollama 호출 검증은 `backend/.venv/bin/python scripts/smoke-python.py`를 사용합니다.
+[서버 분리 문서](docs/nest-migration.md)의 통합 테스트는 별도 임시 DB에서만 실행합니다. 실제 Ollama 호출 검증은 `ai/.venv/bin/python scripts/smoke-python.py`를 사용합니다.
 
 학습은 현재 비활성입니다. Apple M5·16GB에서 Qwen3.5-4B의 실제 MLX LoRA·양자화·라이선스·변환 호환성을 검증하지 않았습니다. 데이터셋 버전 관리와 별도 worker 기반은 구현했으며 대용량 체크포인트 다운로드, 학습, 모델 교체는 실행하지 않았습니다.
 

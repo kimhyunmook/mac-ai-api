@@ -8,10 +8,10 @@ Next.js의 서버 라우트와 Tauri IPC는 동일한 NestJS 주소를 사용한
 | --- | --- |
 | 일반 API | [세션과 메시지](../server/src/resources/sessions/sessions.controller.ts), [스킬](../server/src/resources/skills/), [MCP 권한](../server/src/resources/mcp/), [지식](../server/src/resources/knowledge/), [데이터셋·학습](../server/src/resources/training/), [DB 탐색과 변경](../server/src/resources/database-explorer/database-explorer.controller.ts) |
 | 데이터 | [Prisma](../server/prisma/schema.prisma), [트랜잭션](../server/src/core/database/database.service.ts), [AI 작업별 파라미터 쿼리](../server/src/resources/internal/operations.json) |
-| 추론 | [엔진 실행과 스트리밍](../server/src/resources/engine/engine.service.ts), [Python 런타임](../backend/app/main.py), [내부 데이터 클라이언트](../backend/app/repositories/database.py) |
+| 추론 | [엔진 실행과 스트리밍](../server/src/resources/engine/engine.service.ts), [Python 런타임](../ai/app/main.py), [내부 데이터 클라이언트](../ai/app/repositories/database.py) |
 | 계약 | [기존 54개 경로와 메서드](../server/src/resources/engine/routes.txt), 인증된 GET /openapi, [통합 테스트](../server/tests/service.mjs) |
 
-NestJS는 기존 API 키 인증을 유지한다. 별도의 다중 사용자 계정이나 역할은 도입하지 않았다. Python이 모델 설정과 다운로드, MCP 연결 및 동기화, 데이터셋 처리, 학습 실행, 요약과 기억 판단, 지식·채팅 청킹 및 임베딩을 담당한다. 이 작업의 영속화는 NestJS가 수행한다. 기존 GUI의 세션 시작과 최종 기록 요청을 유지한다. 브라우저가 보내는 채팅은 Next.js가 기록하고, 무상태 호환 API는 자동 저장하지 않는다.
+NestJS는 기존 API 키 인증을 유지한다. 웹과 데스크톱은 [AuthModule](../server/src/resources/auth/)에서 로컬 소유자 하나를 관리한다. [3_owner_login](../server/prisma/migrations/3_owner_login/migration.sql)으로 계정과 세션을 추가한다. GUI 요청은 Next.js 프록시에서, 파일 IPC 요청은 Tauri에서 NestJS 세션을 확인한다. Python이 모델 설정과 다운로드, MCP 연결 및 동기화, 데이터셋 처리, 학습 실행, 요약과 기억 판단, 지식·채팅 청킹 및 임베딩을 담당한다. 이 작업의 영속화는 NestJS가 수행한다. 기존 GUI의 세션 시작과 최종 기록 요청을 유지한다. 브라우저가 보내는 채팅은 Next.js가 기록하고, 무상태 호환 API는 자동 저장하지 않는다.
 
 응답은 Node HTTP 스트림으로 전달한다. 연결이 닫히면 Python 요청을 중단한다. 명시적 중단은 먼저 pending 상태를 cancelled로 전환한 뒤 해당 엔진 태스크를 취소한다. 동일 종료 요청을 재전송해도 메시지는 중복 저장되지 않는다. failed의 부분 답변은 별도로 유지하며 완료된 답변만 채팅 색인과 요약에 사용한다. 취소된 턴에는 활동 기록만 보충할 수 있다. 진행 중 프로세스가 비정상 종료된 경우 명시적으로 취소하거나 다음 요청 시 10분이 지난 비활성 턴을 정리한다.
 
@@ -60,7 +60,7 @@ Prisma CLI 설정은 mac_ai 스키마를 지정한다. 서버 시작 시 자동 
 
 ```sh
 MAC_AI_LIVE_TEST=1 node server/tests/service.mjs
-MAC_AI_LIVE_TEST=1 backend/.venv/bin/python -m pytest backend/tests/test_live_database.py
+MAC_AI_LIVE_TEST=1 ai/.venv/bin/python -m pytest ai/tests/test_live_database.py
 ```
 
 롤백은 쓰기 중지 후 현재 DB와 로컬 학습 파일을 먼저 보존한다. 이전 코드 74c0f33을 별도 작업 경로에 준비하고 백업을 **새 DB**에 pg_restore --exit-on-error --single-transaction으로 복원한다. 행 해시와 SQLx 이력을 비교하고 백업 이후 생성된 대화와 문서의 이관 방침을 결정한다. 개발 및 앱 설정의 DATABASE_URL을 검증한 복원 DB로 변경한 뒤 이전 버전을 실행한다. 기존 DB와 Prisma 이력은 그대로 둔다. 이전 Python은 실행 시 0012를 적용할 수 있다.

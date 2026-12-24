@@ -1,3 +1,4 @@
+import { ChatOwner } from '../auth/chat-owner.guard';
 import { ValidateRequest } from '../../common/validate-request';
 import { Controller, Body, Delete, Get, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -18,8 +19,8 @@ export class DatabaseExplorerController {
   constructor(private readonly service: DatabaseExplorerService) {}
 
   @Get()
-  browse(@Query() q: BrowseDto) {
-    return this.service.browse(q);
+  browse(@ChatOwner() owner: number, @Query() q: BrowseDto) {
+    return this.service.browse(owner, q);
   }
 
   @Post('tables')

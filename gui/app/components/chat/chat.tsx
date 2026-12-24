@@ -6,6 +6,7 @@ import { Select } from "../select";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import Link from "next/link";
+import { Logout } from "../logout";
 import { ResizableSidebar } from "../resizable-sidebar";
 import type { SkillRegistry } from "../../lib/registry";
 import { useModelInventory } from "../../hooks/use-models";
@@ -402,6 +403,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
           <nav className="dashboard-links" aria-label="관리 화면">
             <Link href="/training" className="dashboard-link" prefetch={false}><Icon name="training" />모델 학습</Link>
             <Link href="/admin" className="dashboard-link" prefetch={false}><Icon name="dashboard" />대시보드</Link>
+            <Logout />
           </nav>
         </header>
         <ResizableSidebar className="studio-content" label="파일 미리보기" storageId="file-preview"

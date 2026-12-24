@@ -74,10 +74,10 @@ GUI는 API 상태 옆에 탐색 완료·검색 범위 내 미발견·추가 확�
 
 ## 진입점
 
-- [작업 분류와 탐색 완료 근거](../backend/app/services/agent_task.py)
-- [HTTP 진입점](../backend/app/api/agent.py)
-- [런타임](../backend/app/runtime/agent.py), [도구 루프](../backend/app/runtime/loop.py), [도구 실행](../backend/app/runtime/tools.py)
-- [범위 제한 검색·읽기](../backend/app/services/workspace.py)
+- [작업 분류와 탐색 완료 근거](../ai/app/services/agent_task.py)
+- [HTTP 진입점](../ai/app/api/agent.py)
+- [런타임](../ai/app/runtime/agent.py), [도구 루프](../ai/app/runtime/loop.py), [도구 실행](../ai/app/runtime/tools.py)
+- [범위 제한 검색·읽기](../ai/app/services/workspace.py)
 - [탐색·파일 변경 결과 UI](../gui/app/components/chat/execution-result.tsx)
 - [파일 도구 보안 구조](file-tool-improvement-plan.md)
 
@@ -90,7 +90,7 @@ GUI는 API 상태 옆에 탐색 완료·검색 범위 내 미발견·추가 확�
 기존 Ollama를 실행한 상태에서 임시 프로젝트로 권한 요청, 기능 기반 파일 탐색, 두 파일 변경을 비교할 수 있습니다. 실제 파일 바이트와 실행 상태로 결과를 채점합니다.
 
 ```sh
-cd ~/Desktop/back/mac-ai-api/backend
+cd ~/Desktop/back/mac-ai-api/ai
 .venv/bin/python -m app.evaluation.coding_agent --model gemma4:e4b
 ```
 

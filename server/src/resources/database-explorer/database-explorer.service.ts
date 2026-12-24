@@ -14,7 +14,7 @@ import { check } from '../../common/check';
 @Injectable()
 export class DatabaseExplorerService {
   constructor(private readonly repository: DatabaseExplorerRepository) {}
-  browse(q: BrowseDto) {
+  browse(owner: number, q: BrowseDto) {
     let key: string[] | undefined;
     if (q.record !== undefined) {
       check(q.table && typeof q.record === 'string' && q.record.length <= 8192);
@@ -26,7 +26,7 @@ export class DatabaseExplorerService {
       check(Array.isArray(key) && key.length && key.every((k) => typeof k === 'string' && !k.includes('\0')));
     }
 
-    return this.repository.browse(q.table, q.table ? q.page : 1, key);
+    return this.repository.browse(owner, q.table, q.table ? q.page : 1, key);
   }
   private protect(name: string) {
     check(valid(name));

@@ -14,7 +14,7 @@ NestJS의 `DATABASE_URL`을 설정하고 [Prisma 마이그레이션 절차](nest
 | 필요할 때 읽는 리뷰 체크리스트 | [references/checklist.md](../skills/rust-code-review/references/checklist.md) |
 | DB 테이블과 관계 | [SQL 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L4) |
 | 연결, 기본 데이터 등록, 조회 | [database.service.ts](../server/src/core/database/database.service.ts) |
-| 스킬 선택과 Ollama 도구 호출 루프 | [agent.rs](../backend/app/api/agent.py) |
+| 스킬 선택과 Ollama 도구 호출 루프 | [agent.rs](../ai/app/api/agent.py) |
 
 - `mac_ai.skills`에는 스킬 이름, 설명, 본문, 활성화 상태를 저장합니다.
 - `mac_ai.skill_resources`에는 스킬별 `references/*.md` 경로와 내용을 저장합니다.

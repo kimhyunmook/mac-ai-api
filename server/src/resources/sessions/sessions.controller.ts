@@ -1,3 +1,4 @@
+import { ChatOwner } from '../auth/chat-owner.guard';
 import { ValidateRequest } from '../../common/validate-request';
 import { Controller, Body, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -17,14 +18,14 @@ export class SessionsController {
   constructor(private readonly service: SessionsService) {}
 
   @Get()
-  list(@Query() query: SessionDirectoryDto) {
-    return this.service.list(query.dir);
+  list(@ChatOwner() owner: number, @Query() query: SessionDirectoryDto) {
+    return this.service.list(owner, query.dir);
   }
 
   @Post()
   @HttpCode(200)
-  create(@Body() body: SessionDirectoryDto) {
-    return this.service.create(body.dir);
+  create(@ChatOwner() owner: number, @Body() body: SessionDirectoryDto) {
+    return this.service.create(owner, body.dir);
   }
 
   @Get(':session')

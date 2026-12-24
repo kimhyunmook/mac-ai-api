@@ -1,6 +1,6 @@
 # 기본 PC 조회 도구
 
-기본 도구는 DB 스킬과 무관하게 [Python 코드](../backend/app/services/workspace.py)에 등록되어 있다. 설치된 PC에서 Tauri가 시작한 Python API가 실행하므로, 원격 서버가 아닌 앱을 설치한 PC의 선택 폴더를 읽는다.
+기본 도구는 DB 스킬과 무관하게 [Python 코드](../ai/app/services/workspace.py)에 등록되어 있다. 설치된 PC에서 Tauri가 시작한 Python API가 실행하므로, 원격 서버가 아닌 앱을 설치한 PC의 선택 폴더를 읽는다.
 
 ## 사용법
 
@@ -14,7 +14,7 @@
 
 ## 명확한 파일 읽기 요청
 
-`agent.md 읽어봐`, `docs/agent.md 파일 읽어봐`, `agent.md`처럼 명확한 파일 읽기는 [파일 요청 처리기](../backend/app/services/file_requests.py)가 모델 추론 전에 처리한다. 먼저 선택 폴더의 지정 경로를 `read_file`로 조회하고 실패하면 `search_files`로 이름을 찾는다. 정확한 이름을 먼저 찾고, 대소문자·단복수(`agent.md` → `AGENTS.md`)·하이픈/밑줄·작은 오타도 점수로 비교한다. 가장 가까운 후보가 명확하면 실제 경로를 알려주고 읽으며, 비슷한 후보가 여럿이거나 점수가 낮으면 경로를 선택하도록 안내한다. 검색 결과는 점수와 경로 순으로 정렬하고 최대 30개를 반환한다. `다시 읽어봐`는 직전 사용자 메시지들의 파일 이름을 찾아 새로 조회한다. 이전 어시스턴트의 “파일이 없다”는 답변을 사실로 사용하지 않는다.
+`agent.md 읽어봐`, `docs/agent.md 파일 읽어봐`, `agent.md`처럼 명확한 파일 읽기는 [파일 요청 처리기](../ai/app/services/file_requests.py)가 모델 추론 전에 처리한다. 먼저 선택 폴더의 지정 경로를 `read_file`로 조회하고 실패하면 `search_files`로 이름을 찾는다. 정확한 이름을 먼저 찾고, 대소문자·단복수(`agent.md` → `AGENTS.md`)·하이픈/밑줄·작은 오타도 점수로 비교한다. 가장 가까운 후보가 명확하면 실제 경로를 알려주고 읽으며, 비슷한 후보가 여럿이거나 점수가 낮으면 경로를 선택하도록 안내한다. 검색 결과는 점수와 경로 순으로 정렬하고 최대 30개를 반환한다. `다시 읽어봐`는 직전 사용자 메시지들의 파일 이름을 찾아 새로 조회한다. 이전 어시스턴트의 “파일이 없다”는 답변을 사실로 사용하지 않는다.
 
 이 응답의 `source`는 `workspace_file_reader`이며 `tool_events[].source=application`으로 앱이 직접 실행한 조회를 모델이 선택한 호출과 구분한다. 응답에는 읽은 내용과 참조 경로가 포함되며 긴 파일은 일부임을 명시한다. `workspace`에는 서버의 실제 `enabled`, `selected`, `root`가 포함된다. 폴더가 연결되지 않은 상태에서는 파일이 없다고 추측하지 않고 Tauri 실행 또는 폴더 선택을 안내한다. 코드 분석·요약과 문맥이 필요한 편집은 모델 도구 루프를 사용한다.
 
@@ -77,10 +77,10 @@ Tauri가 생성한 `DESKTOP_WORKSPACE_TOKEN`을 API 자식 프로세스에 전�
 
 ## 파일별 진입점
 
-- [파일 이름 유사도와 순위](../backend/app/services/workspace.py)
-- [기본 정의·실행기·폴더 권한 API](../backend/app/services/workspace.py)
-- [버전 검사·원자적 저장·백업·복원](../backend/app/services/workspace.py)
-- [Ollama 도구 루프와 스킬 결합](../backend/app/api/agent.py)
+- [파일 이름 유사도와 순위](../ai/app/services/workspace.py)
+- [기본 정의·실행기·폴더 권한 API](../ai/app/services/workspace.py)
+- [버전 검사·원자적 저장·백업·복원](../ai/app/services/workspace.py)
+- [Ollama 도구 루프와 스킬 결합](../ai/app/api/agent.py)
 - [Tauri 자식 서버 토큰 전달](../gui/src-tauri/src/main.rs)
 - [네이티브 폴더 등록·해제](../gui/src-tauri/src/workspace.rs)
 - [Tauri 요청 감지 훅](../gui/app/hooks/use-chat.ts)

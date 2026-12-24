@@ -20,7 +20,7 @@ export class DatabaseService {
     const migrations = await this.pool.query(
       'SELECT migration_name FROM mac_ai._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
     );
-    for (const name of ['0_legacy', '1_knowledge', '2_vector']) {
+    for (const name of ['0_legacy', '1_knowledge', '2_vector', '3_owner_login', '4_chat_owner']) {
       if (!migrations.rows.some((row) => row.migration_name === name)) throw Error('Pending migration');
     }
   }

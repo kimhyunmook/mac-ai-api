@@ -62,7 +62,7 @@ Ollama 문서는 요청마다 `messages`를 대화 이력으로 넘기도록 정
 
 - [세션 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L37)
 - [요약 체크포인트 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L138)
-- [Python 세션 API와 트랜잭션](../backend/app/api/sessions.py)
+- [Python 세션 API와 트랜잭션](../ai/app/api/sessions.py)
 - [Next.js 채팅 테스트 요청](../gui/app/api/chat/route.ts)
 - [세션 컨텍스트 예산·요약기](../gui/app/api/chat/context.ts)
 - [스트리밍 기록](../gui/app/api/chat/recording.ts)

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Logout } from "./logout";
 
 const paths = {
   studio: "M4 12v1m4-6v10m4-14v18m4-15v12m4-8v4",
@@ -49,5 +50,6 @@ export function StudioNav({ current }: { current: typeof sections[number][0] }) 
     <div>{sections.map(([href, label]) => <Link key={href} href={href} prefetch={false}
       aria-current={href === current ? "page" : undefined}>{label}</Link>)}</div>
     <Link href="/" className="studio-return" prefetch={false}><Icon name="studio" />AI Studio</Link>
+    <Logout />
   </nav>;
 }

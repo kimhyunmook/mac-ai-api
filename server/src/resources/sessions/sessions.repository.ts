@@ -18,16 +18,16 @@ async function lock(tx: Prisma.TransactionClient, sessionId: bigint) {
 export class SessionsRepository {
   constructor(private readonly db: DatabaseService) {}
 
-  list(dir?: string) {
+  list(owner_id: number, dir?: string) {
     return this.db.orm.chat_sessions.findMany({
       select,
-      where: { dir },
+      where: { owner_id, dir },
       orderBy: [{ updated_at: 'desc' }, { id: 'desc' }],
       take: 100,
     });
   }
-  create(dir: string | null) {
-    return this.db.orm.chat_sessions.create({ data: { dir }, select });
+  create(owner_id: number, dir: string | null) {
+    return this.db.orm.chat_sessions.create({ data: { owner_id, dir }, select });
   }
   history(session: bigint) {
     return this.db.transaction(async (c) => {
@@ -61,6 +61,7 @@ export class SessionsRepository {
         });
         return {
           ...row,
+          owner_id: undefined,
           session_memory_version: Number(row.session_memory_version),
           turns: turns.map(({ session_id, chat_messages, ...t }) => ({
             ...t,

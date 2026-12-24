@@ -4,11 +4,11 @@
 
 ## 구조와 유지 범위
 
-기존 서버는 Axum/SQLx Rust API였고 Next.js SSR이 HTTP를 중계하며 Tauri가 두 서버를 시작했습니다. Python의 AI·학습 라이브러리를 독립적으로 확장하기 위해 API 비즈니스 로직을 FastAPI/Pydantic/httpx/asyncpg로 옮겼습니다. 의존성은 `backend/uv.lock`으로 고정합니다.
+기존 서버는 Axum/SQLx Rust API였고 Next.js SSR이 HTTP를 중계하며 Tauri가 두 서버를 시작했습니다. Python의 AI·학습 라이브러리를 독립적으로 확장하기 위해 API 비즈니스 로직을 FastAPI/Pydantic/httpx/asyncpg로 옮겼습니다. 의존성은 `ai/uv.lock`으로 고정합니다.
 
 | 기존 대상 | 변경 후 |
 | --- | --- |
-| 루트 Rust `src/`, `Cargo.toml`, `Cargo.lock` | 비공개 백업 후 제거; Python `backend/app`이 실행 기준 |
+| 루트 Rust `src/`, `Cargo.toml`, `Cargo.lock` | 비공개 백업 후 제거; Python `ai/app`이 실행 기준 |
 | Axum main/auth/compat/API | Python main/core/api로 이관 |
 | SQLx registry/sessions/models | asyncpg repositories/api/services로 이관; 기존 SQL 파일·SHA384 이력 유지 |
 | local_tools/workspace_mutations/file_requests/filename_match | 열린 루트 핸들 기반 Python workspace와 파일 요청 처리기로 이관 |
@@ -30,11 +30,11 @@
 
 ## 실행 및 의존성
 
-[README 실행 명령](../README.md)을 따릅니다. Python은 3.12.16, uv는 0.13.15로 환경을 만들었으며 실제 패키지 버전은 [uv.lock](../backend/uv.lock)에 고정되어 있습니다. Tauri 개발은 `.venv/bin/python -m app.main`, 배포는 `runtime/python-api/mac-ai-api`를 실행합니다. 루트 `cargo run`은 더 이상 API 실행 명령이 아닙니다.
+[README 실행 명령](../README.md)을 따릅니다. Python은 3.12.16, uv는 0.13.15로 환경을 만들었으며 실제 패키지 버전은 [uv.lock](../ai/uv.lock)에 고정되어 있습니다. Tauri 개발은 `.venv/bin/python -m app.main`, 배포는 `runtime/python-api/mac-ai-api`를 실행합니다. 루트 `cargo run`은 더 이상 API 실행 명령이 아닙니다.
 
 개발 서버는 `127.0.0.1:8080`, 일반 Next는 `127.0.0.1:3000`, 앱 번들은 `43128`/`43127`입니다. Tauri는 인증된 readiness 확인 후 창을 생성합니다. 앱 종료 시 SIGTERM으로 정리한 뒤 제한 시간을 넘기면 회수합니다. 데스크톱 부모가 비정상 종료되면 Python/배포 Next가 부모 소실을 감지합니다. 포트 자동 정리는 실행 파일·cwd·열린 전용 marker를 확인한 프로젝트 서버에만 적용합니다.
 
-Python 개발용 인터프리터는 프로젝트 `backend/.python`에 두어 임시 디렉터리 제거에 의존하지 않게 했습니다. 새로운 개발 PC에서는 `uv sync --locked --project backend`가 환경을 구성합니다. 배포 앱은 Python을 자체 포함하며 MLX 환경은 포함하지 않습니다. macOS arm64, 로컬 ad-hoc 코드 서명이며 Developer ID/공증·다른 Mac 실기기 설치 검증은 별도입니다.
+Python 개발용 인터프리터는 프로젝트 `ai/.python`에 두어 임시 디렉터리 제거에 의존하지 않게 했습니다. 새로운 개발 PC에서는 `uv sync --locked --project ai`가 환경을 구성합니다. 배포 앱은 Python을 자체 포함하며 MLX 환경은 포함하지 않습니다. macOS arm64, 로컬 ad-hoc 코드 서명이며 Developer ID/공증·다른 Mac 실기기 설치 검증은 별도입니다.
 
 ## 환경과 검증 결과
 

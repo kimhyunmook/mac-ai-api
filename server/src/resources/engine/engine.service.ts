@@ -39,7 +39,7 @@ export class EngineService {
     await once(socket, 'listening');
     this.port = (socket.address() as AddressInfo).port;
     socket.close();
-    const backend = join(__dirname, '../../backend');
+    const aiRoot = join(__dirname, '../../ai');
     const packaged = process.env.MAC_AI_ENGINE;
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([k]) =>
@@ -48,8 +48,8 @@ export class EngineService {
         ),
       ),
     );
-    this.child = spawn(packaged || join(backend, '.venv/bin/python'), packaged ? [] : ['launcher.py'], {
-      cwd: packaged ? __dirname : backend,
+    this.child = spawn(packaged || join(aiRoot, '.venv/bin/python'), packaged ? [] : ['launcher.py'], {
+      cwd: packaged ? __dirname : aiRoot,
       stdio: ['ignore', 'ignore', 'inherit'],
       env: {
         ...env,

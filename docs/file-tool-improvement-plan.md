@@ -16,7 +16,7 @@
 
 ## 1. 읽기 결과의 원문과 표시 정보 분리
 
-수정 대상: [읽기 도구](../backend/app/services/workspace.py), [명시적 파일 읽기](../backend/app/services/file_requests.py), [Tauri 파일 조회](../gui/src-tauri/src/workspace.rs).
+수정 대상: [읽기 도구](../ai/app/services/workspace.py), [명시적 파일 읽기](../ai/app/services/file_requests.py), [Tauri 파일 조회](../gui/src-tauri/src/workspace.rs).
 
 - `content`는 줄 번호를 붙이지 않은 파일 원문 구간으로 반환한다. 줄바꿈 종류, 공백, 들여쓰기를 보존한다.
 - `start_line`, `end_line`, `total_lines`, `truncated`, `revision`을 별도 필드로 반환한다. 실제 반환 구간과 파일 전체를 구별한다.
@@ -43,7 +43,7 @@
 
 ## 2. 수정 도구와 마지막 주석 추가
 
-수정 대상: [도구 정의](../backend/app/services/workspace.py), [파일 변경 실행기](../backend/app/services/workspace.py).
+수정 대상: [도구 정의](../ai/app/services/workspace.py), [파일 변경 실행기](../ai/app/services/workspace.py).
 
 - 기존 `edit_file`의 단일 원문 블록 일치와 `expected_revision` 검사를 유지한다.
 - 오류를 문자열만 반환하지 않고 `code`, `message`, `retryable`, `path` 등으로 구조화한다. 우선 `TEXT_NOT_FOUND`, `AMBIGUOUS_MATCH`, `REVISION_CONFLICT`, `ACCESS_DENIED`, `INVALID_ARGUMENT`를 구분한다.
@@ -55,7 +55,7 @@
 
 ## 3. 도구 오류 복구와 종료 기준
 
-수정 대상: [에이전트 루프](../backend/app/api/agent.py).
+수정 대상: [에이전트 루프](../ai/app/api/agent.py).
 
 1. 파일 변경 전 실제 파일을 읽고 현재 경로·revision을 확보한다.
 2. 정확 일치 실패 시 해당 구간을 다시 읽어 인자를 재구성한다. 같은 실패 인자를 반복 실행하지 않는다.
@@ -70,7 +70,7 @@
 
 ## 4. API·세션·GUI 결과 계약
 
-수정 대상: [에이전트 API](../backend/app/api/agent.py), [세션 API](../backend/app/api/sessions.py), [Next 연결](../gui/app/api/chat/route.ts), [API 기록 표시](../gui/app/components/chat/sessions.tsx), [세션 문서](sessions.md).
+수정 대상: [에이전트 API](../ai/app/api/agent.py), [세션 API](../ai/app/api/sessions.py), [Next 연결](../gui/app/api/chat/route.ts), [API 기록 표시](../gui/app/components/chat/sessions.tsx), [세션 문서](sessions.md).
 
 - HTTP 성공 여부와 작업 성공 여부를 분리한다. 모델 응답을 정상 수신한 200에서도 도구 작업은 실패할 수 있다.
 - `done`은 응답 종료 의미로 유지한다. 별도 `execution` 필드에 작업 ID, `status`, 요청·완료·실패 작업, 검증 결과를 기록한다.

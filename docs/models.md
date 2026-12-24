@@ -14,8 +14,8 @@ Ollama 공식 라이브러리에서 확인한 로컬 태그 21개를 `mac_ai.mod
 4. 스킬 요청은 모델의 도구 호출 지원 여부를 확인합니다. 도구 호출을 지원하는 모델에서 DB 참조 문서를 도구로 읽을 수 있습니다. [Ollama 모델 정보](https://docs.ollama.com/api/show)
 
 - [DB 카탈로그와 활성 모델 저장](../server/prisma/migrations/0_legacy/migration.sql#L72)
-- [Python 모델 설정 API](../backend/app/services/models.py)
-- [다운로드, 진행 상태, 전환](../backend/app/services/models.py)
+- [Python 모델 설정 API](../ai/app/services/models.py)
+- [다운로드, 진행 상태, 전환](../ai/app/services/models.py)
 - [Next.js 모델 설정 화면](../gui/app/components/models/model-settings.tsx)
 
 ## 다른 로컬 엔진
@@ -31,5 +31,5 @@ Ollama 공식 라이브러리에서 확인한 로컬 태그 21개를 `mac_ai.mod
 llama.cpp와 MLX LM은 NestJS 서버의 8080번 포트와 겹치지 않도록 위 포트에서 실행하거나 사용 중인 포트를 환경 변수로 지정하세요. 이 화면은 연결 상태와 모델 목록을 조회합니다. 자동 설치와 채팅 전환은 현재 Ollama 탭에서 지원합니다.
 
 - [엔진별 추천 모델 DB](../server/prisma/migrations/0_legacy/migration.sql#L115)
-- [로컬 서버 모델 조회](../backend/app/services/models.py)
+- [로컬 서버 모델 조회](../ai/app/services/models.py)
 - [엔진별 모델 탭](../gui/app/components/models/runtime-models.tsx)

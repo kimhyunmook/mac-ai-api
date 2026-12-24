@@ -55,7 +55,7 @@ function ordering(cols: Column[], keys: Column[]) {
 export class DatabaseExplorerRepository {
   constructor(private readonly db: DatabaseService) {}
 
-  browse(table: string | undefined, page: number, key?: string[]) {
+  browse(owner: number, table: string | undefined, page: number, key?: string[]) {
     return this.db.transaction(async (c) => {
       await c.query("SET LOCAL statement_timeout='5s'");
       const rows = (await c.query(tables + ' ORDER BY c.oid DESC')).rows;
@@ -79,13 +79,35 @@ export class DatabaseExplorerRepository {
       );
       const projection = cols.map((x) => 'left(' + quote(x.name) + '::text,4097)');
       const source = quote(selected.schema) + '.' + quote(selected.name);
+      const values: (string | number)[] = key ? [...key] : [(page - 1) * 25];
+      const parameter = '$' + (values.length + 1);
+      const scope = new Map([
+        ['chat_sessions', 'src.owner_id=' + parameter],
+        [
+          'chat_turns',
+          'src.session_id IN (SELECT id FROM mac_ai.chat_sessions WHERE owner_id=' + parameter + ')',
+        ],
+        ...['chat_messages', 'chat_embeddings'].map(
+          (name) =>
+            [
+              name,
+              'src.turn_id IN (SELECT t.id FROM mac_ai.chat_turns t JOIN mac_ai.chat_sessions s ON s.id=t.session_id WHERE s.owner_id=' +
+                parameter +
+                ')',
+            ] as const,
+        ),
+      ]).get(selected.name);
+      if (scope) values.push(owner);
       const suffix = key
-        ? ' WHERE ' + fields.map((f, i) => f + ' COLLATE "C" = $' + (i + 1)).join(' AND ') + ' LIMIT 1'
-        : ' ORDER BY ' + order.join(',') + ' LIMIT 26 OFFSET $1';
+        ? ' WHERE ' +
+          (scope ? scope + ' AND ' : '') +
+          fields.map((f, i) => f + ' COLLATE "C" = $' + (i + 1)).join(' AND ') +
+          ' LIMIT 1'
+        : (scope ? ' WHERE ' + scope : '') + ' ORDER BY ' + order.join(',') + ' LIMIT 26 OFFSET $1';
       const result = (
         await c.query(
           `SELECT ARRAY[${projection}]::text[] AS cells, ARRAY[${fields}] AS record_key, ARRAY[ctid::text,xmin::text] AS revision FROM ${source} AS src${suffix}`,
-          (key ?? [(page - 1) * 25]) as (string | number)[],
+          values,
         )
       ).rows;
       const data = result.slice(0, 25);

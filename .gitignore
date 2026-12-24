@@ -6,17 +6,17 @@
 /gui/.next/
 /gui/tsconfig.tsbuildinfo
 
-backend/.venv/
-backend/dist/
-backend/build/
-backend/.pytest_cache/
+ai/.venv/
+ai/dist/
+ai/build/
+ai/.pytest_cache/
 **/__pycache__/
 .migration-backups/
 *.jsonl
 
-backend/.run/
+ai/.run/
 
-backend/.python/
+ai/.python/
 
 test
 test/**/*

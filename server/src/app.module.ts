@@ -1,3 +1,4 @@
+import { AuthModule } from './resources/auth/auth.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { InternalModule } from './resources/internal/internal.module';
@@ -12,6 +13,7 @@ import { GatewayModule } from './resources/gateway/gateway.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ ignoreEnvFile: true }),
+    AuthModule,
     InternalModule,
     SessionsModule,
     DatabaseExplorerModule,

@@ -11,6 +11,46 @@ pub struct Entry {
     path: String,
     directory: bool,
 }
+// IPC calls do not pass through the Next.js session check.
+fn require_owner(
+    window: &tauri::WebviewWindow,
+    connection: &crate::NativeConnection,
+) -> Result<(), String> {
+    let denied = "로그인이 필요합니다.";
+    let config = connection
+        .0
+        .lock()
+        .map_err(|_| denied)?
+        .clone()
+        .ok_or(denied)?;
+    let cookie = window
+        .cookies()
+        .map_err(|_| denied)?
+        .into_iter()
+        .find(|c| {
+            c.name() == "mac_ai_session"
+                && c.domain() == Some("127.0.0.1")
+                && c.http_only() == Some(true)
+                && c.path() == Some("/")
+        })
+        .ok_or(denied)?;
+    reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .map_err(|_| denied)?
+        .post(format!("{}/api/auth/verify", config.url))
+        .bearer_auth(config.key)
+        .json(&serde_json::json!({"token":cookie.value()}))
+        .send()
+        .map_err(|_| denied)?
+        .status()
+        .is_success()
+        .then_some(())
+        .ok_or_else(|| denied.to_owned())
+}
+
 fn native_files(
     connection: &crate::NativeConnection,
     action: &str,
@@ -39,9 +79,11 @@ fn native_files(
 }
 #[tauri::command]
 pub fn select_workspace(
+    window: tauri::WebviewWindow,
     state: tauri::State<Workspace>,
     connection: tauri::State<crate::NativeConnection>,
 ) -> Result<Option<String>, String> {
+    require_owner(&window, &connection)?;
     let Some(folder) = rfd::FileDialog::new()
         .set_title("프로젝트 폴더 선택")
         .pick_folder()
@@ -55,9 +97,11 @@ pub fn select_workspace(
 }
 #[tauri::command]
 pub fn list_workspace(
+    window: tauri::WebviewWindow,
     connection: tauri::State<crate::NativeConnection>,
     path: String,
 ) -> Result<Vec<Entry>, String> {
+    require_owner(&window, &connection)?;
     let response = native_files(
         &connection,
         "list_directory",
@@ -67,9 +111,11 @@ pub fn list_workspace(
 }
 #[tauri::command]
 pub fn read_workspace_file(
+    window: tauri::WebviewWindow,
     connection: tauri::State<crate::NativeConnection>,
     path: String,
 ) -> Result<String, String> {
+    require_owner(&window, &connection)?;
     let response = native_files(&connection, "attach_file", serde_json::json!({"path":path}))?;
     response["content"]
         .as_str()
@@ -78,9 +124,11 @@ pub fn read_workspace_file(
 }
 #[tauri::command]
 pub fn search_workspace(
+    window: tauri::WebviewWindow,
     connection: tauri::State<crate::NativeConnection>,
     query: String,
 ) -> Result<Vec<Entry>, String> {
+    require_owner(&window, &connection)?;
     if query.trim().is_empty() {
         return Ok(vec![]);
     }
@@ -125,9 +173,11 @@ fn update_backend(connection: &crate::NativeConnection, path: Option<&Path>) -> 
 }
 #[tauri::command]
 pub fn clear_workspace(
+    window: tauri::WebviewWindow,
     state: tauri::State<Workspace>,
     connection: tauri::State<crate::NativeConnection>,
 ) -> Result<(), String> {
+    require_owner(&window, &connection)?;
     update_backend(&connection, None)?;
     *state.0.lock().map_err(|_| "Workspace locked")? = None;
     Ok(())
@@ -136,8 +186,10 @@ pub fn clear_workspace(
 // The IPC command is restricted to the main loopback webview by Tauri ACL.
 #[tauri::command]
 pub fn authorize_workspace_request(
+    window: tauri::WebviewWindow,
     connection: tauri::State<crate::NativeConnection>,
 ) -> Result<String, String> {
+    require_owner(&window, &connection)?;
     let config = connection
         .0
         .lock()
@@ -164,7 +216,12 @@ pub fn authorize_workspace_request(
 }
 
 #[tauri::command]
-pub fn get_workspace(state: tauri::State<Workspace>) -> Result<Option<String>, String> {
+pub fn get_workspace(
+    window: tauri::WebviewWindow,
+    state: tauri::State<Workspace>,
+    connection: tauri::State<crate::NativeConnection>,
+) -> Result<Option<String>, String> {
+    require_owner(&window, &connection)?;
     Ok(state
         .0
         .lock()

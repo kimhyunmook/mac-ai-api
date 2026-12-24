@@ -23,11 +23,11 @@ export class SessionsService {
     private readonly repository: SessionsRepository,
     private readonly engine: EngineService,
   ) {}
-  async list(dir?: string) {
-    return { sessions: await this.repository.list(folder(dir) ?? undefined) };
+  async list(owner_id: number, dir?: string) {
+    return { sessions: await this.repository.list(owner_id, folder(dir) ?? undefined) };
   }
-  create(dir?: string) {
-    return this.repository.create(folder(dir));
+  create(owner_id: number, dir?: string) {
+    return this.repository.create(owner_id, folder(dir));
   }
   detail(session: string) {
     return this.repository.detail(id(session));

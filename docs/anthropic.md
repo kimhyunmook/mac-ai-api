@@ -20,4 +20,4 @@ with client.messages.stream(
 print()
 ```
 
-일반 응답은 같은 인자로 `client.messages.create()`를 호출해 `content` 블록에서 읽습니다. SDK는 `anthropic-version` 헤더를 설정합니다. 직접 HTTP로 호출할 때는 이 헤더와 함께 `x-api-key` 또는 Bearer 키를 보내세요. [아키텍처](../agent.md) · [Anthropic 라우트](../backend/app/api/compat.py)
+일반 응답은 같은 인자로 `client.messages.create()`를 호출해 `content` 블록에서 읽습니다. SDK는 `anthropic-version` 헤더를 설정합니다. 직접 HTTP로 호출할 때는 이 헤더와 함께 `x-api-key` 또는 Bearer 키를 보내세요. [아키텍처](../agent.md) · [Anthropic 라우트](../ai/app/api/compat.py)

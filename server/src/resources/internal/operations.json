@@ -185,7 +185,7 @@
   ],
   "services.embeddings.status.chat_messages": [
     "fetchrow",
-    "SELECT count(*) AS total,count(e.turn_id) AS indexed\n FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id\n LEFT JOIN mac_ai.chat_embeddings e ON e.turn_id=m.turn_id AND e.role=m.role\n    AND e.model_key=$1 AND e.last_chunk\n WHERE t.status='completed' AND m.content<>''"
+    "SELECT count(*) AS total,count(e.turn_id) AS indexed\n FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id\n LEFT JOIN mac_ai.chat_embeddings e ON e.turn_id=m.turn_id AND e.role=m.role\n    AND e.model_key=$1 AND e.last_chunk\n WHERE t.status='completed' AND m.content<>'' AND EXISTS (SELECT 1 FROM mac_ai.chat_sessions s WHERE s.id=t.session_id AND s.owner_id IS NOT NULL)"
   ],
   "services.embeddings.run.chat_embeddings": [
     "fetchval",
@@ -197,7 +197,7 @@
   ],
   "services.embeddings.index_next.chat_messages": [
     "fetchrow",
-    "SELECT m.turn_id,m.role,m.content\n FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id\n LEFT JOIN mac_ai.chat_embeddings e ON e.turn_id=m.turn_id AND e.role=m.role\n    AND e.model_key=$1 AND e.last_chunk\n WHERE t.status='completed' AND m.content<>''\n AND e.turn_id IS NULL ORDER BY m.turn_id DESC,m.role DESC LIMIT 1"
+    "SELECT m.turn_id,m.role,m.content\n FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id\n LEFT JOIN mac_ai.chat_embeddings e ON e.turn_id=m.turn_id AND e.role=m.role\n    AND e.model_key=$1 AND e.last_chunk\n WHERE t.status='completed' AND m.content<>'' AND EXISTS (SELECT 1 FROM mac_ai.chat_sessions s WHERE s.id=t.session_id AND s.owner_id IS NOT NULL)\n AND e.turn_id IS NULL ORDER BY m.turn_id DESC,m.role DESC LIMIT 1"
   ],
   "services.embeddings.index_text.knowledge_documents": [
     "fetchval",

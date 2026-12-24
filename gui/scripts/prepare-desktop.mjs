@@ -8,7 +8,7 @@ const gui = fileURLToPath(new URL('../', import.meta.url));
 const root = path.dirname(gui);
 buildService();
 execFileSync('npm', ['run', 'build'], {cwd: gui, stdio: 'inherit'});
-execFileSync(path.join(root, 'backend/.venv/bin/python'), ['scripts/build-python.py'], {cwd: root, stdio: 'inherit'});
+execFileSync(path.join(root, 'ai/.venv/bin/python'), ['scripts/build-python.py'], {cwd: root, stdio: 'inherit'});
 const output = path.join(gui, 'src-tauri/resources');
 await rm(output, {recursive: true, force: true});
 await mkdir(output, {recursive: true});
@@ -17,7 +17,7 @@ await cp(path.join(gui, '.next/static'), path.join(output, 'next/.next/static'),
 // Portable Node has no Homebrew libnode dependency; copying system Node is insufficient.
 await cp(path.join(gui, 'node_modules/node/bin/node'), path.join(output, 'node'));
 await cp(path.join(root, 'server/dist/server.cjs'), path.join(output, 'server.cjs'));
-await cp(path.join(root, 'backend/dist/mac-ai-api'), path.join(output, 'python-api'), {recursive: true});
+await cp(path.join(root, 'ai/dist/mac-ai-api'), path.join(output, 'python-api'), {recursive: true, verbatimSymlinks: true});
 await bundleMcp(gui, path.join(output, 'mcp'));
 await cp(path.join(gui, 'scripts/next-parent.mjs'), path.join(output, 'next-parent.mjs'));
 await chmod(path.join(output, 'node'), 0o755);

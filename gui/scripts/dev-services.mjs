@@ -13,8 +13,8 @@ export function readSettings() {
 }
 
 export function prepareServices() {
-  if (!existsSync(root + 'backend/.venv/bin/python')) {
-    execFileSync(process.env.UV_BIN || 'uv', ['sync', '--locked', '--project', 'backend'], {
+  if (!existsSync(root + 'ai/.venv/bin/python')) {
+    execFileSync(process.env.UV_BIN || 'uv', ['sync', '--locked', '--project', 'ai'], {
       cwd: root, stdio: 'inherit',
     });
   }
