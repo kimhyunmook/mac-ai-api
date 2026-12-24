@@ -1,6 +1,6 @@
 # Tauri 데스크톱 앱
 
-기존 React·Next.js 채팅을 Tauri 2의 macOS WebView에 표시한다. SSR, `app/api`, 스트리밍 기록, 컨텍스트 요약이 있으므로 정적 export 대신 Next.js standalone 서버와 Node 실행 파일, Python API 바이너리를 앱 리소스로 함께 묶는다. 기존 웹 GUI도 계속 실행할 수 있다.
+기존 React·Next.js 채팅을 Tauri 2의 macOS WebView에 표시한다. SSR, `app/api`, 스트리밍 기록, 컨텍스트 요약이 있으므로 정적 export 대신 Next.js standalone 서버와 Node 실행 파일, NestJS API 바이너리를 앱 리소스로 함께 묶는다. 기존 웹 GUI도 계속 실행할 수 있다.
 
 ## 실행과 빌드
 
@@ -10,7 +10,7 @@ npm ci
 npm run desktop:dev
 ```
 
-개발 명령은 Python 가상환경을 준비하고 Next.js를 127.0.0.1:3000에서 시작한다. Tauri가 루트 `.env`를 읽고 Python API를 시작한다. 실행 래퍼가 Tauri CLI 시작 전에 기존 프로젝트의 GUI `3000`과 설정된 Python API 포트를 정리한다. 18초의 정상 종료 대기 후에도 수신 중이면 강제 종료하고 포트 해제를 확인한다. 다른 프로그램이 사용하는 포트이면 프로세스 정보를 안내하고 중단한다. Ollama와 PostgreSQL은 사용자가 별도로 실행한다.
+먼저 [설치 및 DB 전환](nest-migration.md)을 마친다. 개발 명령이 NestJS를 빌드하고 Next.js를 127.0.0.1:3000에서 시작한다. Tauri가 루트 .env를 읽고 NestJS를 실행한다. 포트가 사용 중이면 기존 서비스를 종료하지 않고 중단한다.
 
 ```sh
 npm run desktop:build
@@ -24,7 +24,7 @@ npm run desktop:bundle-local
 
 결과: `gui/src-tauri/target/release/bundle/macos/Mac AI.app`. 로컬 패키지는 ad hoc 서명이며 다른 컴퓨터에 배포하려면 Apple Developer 서명·공증이 필요하다. 로컬 패키징은 현재 macOS/CPU 아키텍처용이다.
 
-앱은 번들 내부의 Node와 Python API를 실행한다. 패키지 실행 시 GUI는 `127.0.0.1:43127`, Python은 `127.0.0.1:43128`을 쓴다. 사용 중인 포트가 있으면 시작을 실패시킨다. 앱 종료 시 자신이 생성한 두 프로세스를 종료한다. Ollama·Docker는 앱의 자식 프로세스가 아니다.
+앱은 번들 내부의 Node로 Next.js와 NestJS를 실행하며 NestJS가 Python 엔진을 시작한다. 패키지 실행 시 GUI는 `127.0.0.1:43127`, NestJS는 `127.0.0.1:43128`을 쓴다. 사용 중인 포트가 있으면 시작을 실패시킨다. 앱 종료 시 자신이 생성한 두 프로세스를 종료한다. Ollama·Docker는 앱의 자식 프로세스가 아니다.
 
 ## 패키지 설정
 
@@ -69,4 +69,4 @@ Tauri IPC는 앱 main 창의 지정된 loopback URL에만 허용한다. WebView�
 
 ## 파일 요청 권한
 
-`authorize_workspace_request`는 main 웹뷰의 Tauri ACL 명령입니다. 네이티브가 비공개 토큰으로 Python의 `/api/local/ticket`에서 일회용 권한을 발급받아 반환합니다. 채팅 훅은 요청마다 새 티켓을 받고 Next.js가 해당 티켓을 Python에 헤더로 전달합니다. 티켓은 60초 안에 한 번만 사용할 수 있으며 폴더 변경·해제 시 무효화됩니다. 티켓은 요청/응답 기록에 넣지 않습니다. 일반 브라우저·API 키 호출에는 PC 파일 도구를 제공하지 않습니다. 앱 변경 후에는 GUI와 Python을 함께 재시작해야 새 ACL과 요청 계약이 적용됩니다.
+`authorize_workspace_request`는 main 웹뷰의 Tauri ACL 명령입니다. 네이티브가 비공개 토큰으로 NestJS의 `/api/local/ticket`에서 일회용 권한을 발급받아 반환합니다. 채팅 훅은 요청마다 새 티켓을 받고 Next.js가 해당 티켓을 Python에 헤더로 전달합니다. 티켓은 60초 안에 한 번만 사용할 수 있으며 폴더 변경·해제 시 무효화됩니다. 티켓은 요청/응답 기록에 넣지 않습니다. 일반 브라우저·API 키 호출에는 PC 파일 도구를 제공하지 않습니다. 앱 변경 후에는 GUI와 Python을 함께 재시작해야 새 ACL과 요청 계약이 적용됩니다.

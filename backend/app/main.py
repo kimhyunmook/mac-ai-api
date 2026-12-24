@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import admin, agent, compat, huggingface, mcp, sessions
+from app.api import agent, compat, huggingface, mcp, sessions
 from app.api.turns import run_recorded
 from app.core.config import Settings
 from app.core.security import GenerationGate, authorize
@@ -113,8 +113,8 @@ def create_app(settings=None, transport=None):
 
             parent_watch = asyncio.create_task(watch_parent())
         try:
-            if settings.database_url:
-                await state.db.connect(settings.database_url)
+            if settings.service_url:
+                await state.db.connect(settings.service_url, settings.service_token)
                 await state.mcp.configure()
                 state.mcp.start_monitor()
             await state.models.load(state.db)
@@ -138,7 +138,7 @@ def create_app(settings=None, transport=None):
             await state.ollama.close()
             await state.db.close()
 
-    app = FastAPI(title="Mac AI Python API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Mac AI Engine", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(RequestBoundary)
 
     @app.exception_handler(StarletteHTTPException)
@@ -170,8 +170,8 @@ def create_app(settings=None, transport=None):
     async def ready(request: Request):
         authorize(request)
         try:
-            if settings.database_url:
-                await asyncio.wait_for(app.state.db.require().fetchval("SELECT 1"), 1)
+            if settings.service_url:
+                await asyncio.wait_for(app.state.db.require().fetchval("service.ping"), 1)
             response = await app.state.ollama.client.get("/api/version", timeout=1)
             response.raise_for_status()
         except (TimeoutError, httpx.HTTPError):
@@ -182,7 +182,6 @@ def create_app(settings=None, transport=None):
         compat.router,
         sessions.router,
         agent.router,
-        admin.router,
         mcp.router,
         model_router,
         dataset_router,
@@ -203,28 +202,13 @@ def run():
     import uvicorn
 
     settings = Settings()
-    import os
-    from contextlib import ExitStack
-    from pathlib import Path
-
-    with ExitStack() as cleanup:
-        if not getattr(sys, "frozen", False):
-            folder = Path(__file__).resolve().parents[1] / ".run"
-            folder.mkdir(mode=0o700, exist_ok=True)
-            marker = folder / f"api-{os.getpid()}.json"
-            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            cleanup.callback(marker.unlink, missing_ok=True)
-            cleanup.callback(os.close, fd)
-            os.write(fd, json.dumps({"pid": os.getpid(), "backend": "python"}).encode())
-        uvicorn.run(
-            create_app(settings),
-            host="127.0.0.1",
-            port=settings.ai_api_port,
-            access_log=False,
-            log_level="info",
-            timeout_graceful_shutdown=12,
-        )
-
-
-if __name__ == "__main__":
-    run()
+    if not settings.service_url or not settings.service_token:
+        raise SystemExit("Start the AI engine through the NestJS service.")
+    uvicorn.run(
+        create_app(settings),
+        host="127.0.0.1",
+        port=settings.ai_api_port,
+        access_log=False,
+        log_level="warning",
+        timeout_graceful_shutdown=10,
+    )

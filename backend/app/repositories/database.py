@@ -1,98 +1,70 @@
-import hashlib
-import json
-import re
-import time
+"""Authenticated access to named NestJS data operations. No database credentials."""
 
-import asyncpg
+from contextlib import asynccontextmanager
+from ipaddress import ip_address
 
-from app.core.config import resources
+import httpx
+from fastapi import HTTPException
+
+
+class Conflict(Exception):
+    pass
+
+
+class Operations:
+    def __init__(self, client):
+        self.client = client
+        self.token = None
+
+    async def call(self, operation, *args):
+        response = await self.client.post(operation, json={"args": args, "transaction": self.token})
+        if response.status_code == 409:
+            raise Conflict()
+        if response.status_code != 200:
+            raise HTTPException(503, "Data service unavailable")
+        return response.json()["value"]
+
+    fetch = fetchrow = fetchval = execute = executemany = call
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield Operations(self.client)
+
+    @asynccontextmanager
+    async def transaction(self):
+        self.token = await self.call("begin")
+        try:
+            yield
+        except BaseException:
+            await self.call("rollback")
+            raise
+        else:
+            await self.call("commit")
+        finally:
+            self.token = None
 
 
 class Database:
-    def __init__(self):
-        self.pool = None
+    pool = None
 
-    async def connect(self, url):
-        async def setup(connection):
-            for kind in ("json", "jsonb"):
-                await connection.set_type_codec(kind, encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
-
-        self.pool = await asyncpg.create_pool(url, min_size=1, max_size=4, command_timeout=10, init=setup)
-        async with self.pool.acquire() as db:
-            # Interoperate with the existing SQLx migration history; never rewrite applied migrations.
-            await db.execute("SELECT pg_advisory_lock(739214821)")
-            try:
-                await db.execute("""CREATE TABLE IF NOT EXISTS _sqlx_migrations (
-                    version bigint PRIMARY KEY, description text NOT NULL, installed_on timestamptz NOT NULL DEFAULT now(),
-                    success boolean NOT NULL, checksum bytea NOT NULL, execution_time bigint NOT NULL)""")
-                for migration in sorted((resources() / "migrations").glob("*.sql")):
-                    version = int(migration.name.split("_")[0])
-                    raw = migration.read_bytes()
-                    checksum = hashlib.sha384(raw).digest()
-                    applied = await db.fetchrow(
-                        "SELECT checksum,success FROM _sqlx_migrations WHERE version=$1", version
-                    )
-                    if applied:
-                        if not applied["success"] or bytes(applied["checksum"]) != checksum:
-                            raise RuntimeError(f"Migration checksum mismatch: {migration.name}")
-                        continue
-                    started = time.monotonic_ns()
-                    async with db.transaction():
-                        await db.execute(raw.decode())
-                        await db.execute(
-                            "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time) VALUES($1,$2,true,$3,$4)",
-                            version,
-                            migration.stem.split("_", 1)[1].replace("_", " "),
-                            checksum,
-                            time.monotonic_ns() - started,
-                        )
-                await self.seed(db)
-            finally:
-                await db.execute("SELECT pg_advisory_unlock(739214821)")
-
-    async def seed(self, db):
-        tool = "read_skill_reference"
-        schema = {
-            "type": "object",
-            "properties": {"path": {"type": "string"}},
-            "required": ["path"],
-            "additionalProperties": False,
-        }
-        await db.execute(
-            "INSERT INTO mac_ai.tools(name,description,input_schema) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-            tool,
-            "Read a Markdown reference in the selected skill",
-            schema,
+    async def connect(self, url, token):
+        endpoint = httpx.URL(url)
+        if not token or endpoint.scheme != "http" or not ip_address(endpoint.host).is_loopback:
+            raise ValueError("Local data service required")
+        self.pool = Operations(
+            httpx.AsyncClient(
+                base_url=url + "/internal/data/",
+                trust_env=False,
+                timeout=15,
+                headers={"Authorization": "Bearer " + token},
+            )
         )
-        for name in ("rust-code-review", "gui-ui-design"):
-            package = resources() / "skills" / name
-            text = (package / "SKILL.md").read_text()
-            front, body = text.removeprefix("---\n").split("\n---\n", 1)
-            metadata = dict(re.findall(r"^(name|description): (.+)$", front, re.M))
-            await db.execute(
-                "INSERT INTO mac_ai.skills(name,description,instructions) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-                name,
-                metadata["description"],
-                body.strip(),
-            )
-            for reference in (package / "references").glob("*.md"):
-                await db.execute(
-                    "INSERT INTO mac_ai.skill_resources(skill_name,path,content) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-                    name,
-                    str(reference.relative_to(package)),
-                    reference.read_text(),
-                )
-            await db.execute(
-                "INSERT INTO mac_ai.skill_tools(skill_name,tool_name) VALUES($1,$2) ON CONFLICT DO NOTHING", name, tool
-            )
 
     async def close(self):
         if self.pool:
-            await self.pool.close()
+            await self.pool.client.aclose()
 
     def require(self):
-        from fastapi import HTTPException
-
         if not self.pool:
-            raise HTTPException(503, "Session database is not configured")
+            raise HTTPException(503, "Data service is not configured")
         return self.pool

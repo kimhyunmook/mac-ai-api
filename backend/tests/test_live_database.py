@@ -6,36 +6,18 @@ import uuid
 import httpx
 import pytest
 
-from app.core.config import Settings
-from app.main import create_app
-
 pytestmark = pytest.mark.skipif(os.getenv("MAC_AI_LIVE_TEST") != "1", reason="Explicit local DB opt-in required")
 
 
 @pytest.mark.asyncio
 async def test_existing_database_and_session_contract(tmp_path):
-    from pathlib import Path
-
-    from dotenv import dotenv_values
-
-    environment = dotenv_values(Path(__file__).resolve().parents[2] / ".env")
-    settings = Settings(
-        **{key.lower(): value for key, value in environment.items() if value is not None}, ai_data_dir=tmp_path
-    )
-    app = create_app(settings)
+    # Run only against a disposable service, discarded together with its dataset files.
+    url = "http://127.0.0.1:" + str(int(os.environ["AI_API_PORT"]))
     identifiers = []
-    dataset = None
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"Authorization": "Bearer " + settings.ai_api_key},
-        ) as client,
-    ):
-        pool = app.state.db.pool
-        existing = await pool.fetchval("SELECT count(*) FROM mac_ai.chat_sessions")
-        active = app.state.models.active
+    async with httpx.AsyncClient(
+        base_url=url, timeout=60, trust_env=False, headers={"Authorization": "Bearer " + os.environ["AI_API_KEY"]}
+    ) as client:
+        active = (await client.get("/api/model-settings/active")).json()["active"]
         try:
             for directory in (None, "/tmp/migration-" + str(uuid.uuid4())):
                 response = await client.post("/api/sessions", json={"dir": directory})
@@ -103,11 +85,7 @@ async def test_existing_database_and_session_contract(tmp_path):
                 "/api/training/jobs", json={"dataset_id": dataset, "dataset_version": 1, "confirmed": True}
             )
             assert disabled.status_code == 409
-            assert app.state.models.active == active
+            assert (await client.get("/api/model-settings/active")).json()["active"] == active
         finally:
-            await pool.execute("DELETE FROM mac_ai.chat_sessions WHERE id=ANY($1::bigint[])", identifiers)
-            if dataset:
-                await pool.execute("DELETE FROM mac_ai.dataset_versions WHERE dataset_id=$1", dataset)
-                await pool.execute("DELETE FROM mac_ai.datasets WHERE id=$1", dataset)
-        assert await pool.fetchval("SELECT count(*) FROM mac_ai.chat_sessions") == existing
-        print("DB parity verified; prior sessions preserved:", existing, "active model:", active)
+            for identifier in identifiers:
+                await client.delete(f"/api/sessions/{identifier}")

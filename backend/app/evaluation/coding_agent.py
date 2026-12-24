@@ -28,7 +28,6 @@ async def evaluate(model):
     settings = Settings(
         ai_api_key=secrets.token_urlsafe(32),
         desktop_workspace_token=secrets.token_urlsafe(32),
-        database_url=None,
         ollama_model=model,
         ai_context_tokens=16384,
         ai_max_output_tokens=1200,

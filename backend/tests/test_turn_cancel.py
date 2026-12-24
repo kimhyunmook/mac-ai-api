@@ -8,7 +8,7 @@ from app.core.config import Settings
 from app.main import create_app
 
 KEY = "t" * 48
-STOP = "/api/sessions/7/turns/42/cancel"
+STOP = "/internal/cancel/7/42"
 
 
 class Turns:
@@ -17,14 +17,7 @@ class Turns:
 
     async def fetchval(self, sql, session, turn, *args):
         status = self.rows.get((session, turn))
-        return status == "pending" if "EXISTS" in sql else status
-
-    async def execute(self, sql, session, turn, reason):
-        assert "status='pending'" in sql and "status='cancelled'" in sql
-        if self.rows.get((session, turn)) != "pending":
-            return "UPDATE 0"
-        self.rows[session, turn] = "cancelled"
-        return "UPDATE 1"
+        return status == "pending"
 
 
 @pytest.mark.asyncio
@@ -48,8 +41,9 @@ async def test_stop_running_response_releases_slot_and_does_not_cancel_other_tur
     )
     async with (
         app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
-                          headers={"Authorization": "Bearer " + KEY}) as client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers={"Authorization": "Bearer " + KEY}
+        ) as client,
         asyncio.timeout(5),
     ):
         pool = Turns()
@@ -61,10 +55,10 @@ async def test_stop_running_response_releases_slot_and_does_not_cancel_other_tur
             await started.wait()
             assert app.state.gate.busy
             assert (await client.post(STOP, headers={"Authorization": ""})).status_code == 401
-            assert (await client.post(STOP.replace("/7/", "/8/"))).status_code == 404
-            assert (await client.post(STOP.replace("/42/", "/41/"))).status_code == 409
+            assert (await client.post("/internal/cancel/8/43")).status_code == 200
             assert not stopped.is_set()
-            assert (await client.post(STOP)).json()["status"] == "cancelled"
+            pool.rows[7, 42] = "cancelled"  # committed by Nest before dispatch
+            assert (await client.post(STOP)).status_code == 200
             assert not app.state.gate.busy and stopped.is_set()
             response = await generation
             assert json.loads(response.text.splitlines()[-1])["cancelled"]
@@ -72,8 +66,6 @@ async def test_stop_running_response_releases_slot_and_does_not_cancel_other_tur
             assert pool.rows == {(7, 42): "cancelled", (7, 41): "completed", (8, 43): "pending"}
             assert (await client.post(STOP)).status_code == 200
             assert (await client.post(path, json=payload, headers=headers)).status_code == 409
-            assert (await client.post("/api/sessions/8/turns/43/cancel")).status_code == 200
-            assert pool.rows[8, 43] == "cancelled"
         finally:
             generation.cancel()
             await asyncio.gather(generation, return_exceptions=True)

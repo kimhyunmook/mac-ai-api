@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.security import require_auth
-from app.datasets.import_jobs import ImportRequest, public
+from app.datasets.import_jobs import ImportRequest
 
 
 def local(request: Request):
@@ -91,20 +91,6 @@ async def preview(
         if rows and next_offset <= 250_000 and isinstance(total, int) and next_offset < total
         else None,
     }
-
-
-@router.get("/jobs")
-async def jobs(
-    request: Request,
-    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
-    limit: Annotated[int, Query(ge=1, le=50)] = 50,
-):
-    rows = await request.app.state.db.require().fetch(
-        "SELECT * FROM mac_ai.hf_import_jobs ORDER BY created_at DESC,id DESC LIMIT $1 OFFSET $2",
-        limit + 1,
-        offset,
-    )
-    return {"jobs": [public(row) for row in rows[:limit]], "has_more": len(rows) > limit}
 
 
 @router.post("/jobs", status_code=202)

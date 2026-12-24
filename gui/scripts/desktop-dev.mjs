@@ -2,18 +2,18 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { closeProjectPorts } from './desktop-ports.mjs';
+import { checkPorts } from './desktop-ports.mjs';
 
 const gui = fileURLToPath(new URL('../', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 try {
-  if (existsSync(root + '.env')) Object.assign(process.env, parseEnv(readFileSync(root + '.env', 'utf8')));
-  const apiPort = Number(process.env.AI_API_PORT ?? '8080');
+  const settings = existsSync(root + '.env') ? parseEnv(readFileSync(root + '.env', 'utf8')) : {};
+  const apiPort = Number(settings.AI_API_PORT ?? process.env.AI_API_PORT ?? '8080');
   if (!Number.isInteger(apiPort) || apiPort < 1 || apiPort > 65535 || apiPort === 3000) {
     throw new Error('AI_API_PORT는 3000을 제외한 1~65535 정수여야 합니다.');
   }
   // Run before the Tauri CLI: its dev-URL readiness check must never see an old Next server.
-  await closeProjectPorts([3000, apiPort], root);
+  await checkPorts([3000, apiPort]);
   const child = spawn(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'dev', ...process.argv.slice(2)], {
     cwd: gui, stdio: 'inherit', env: process.env,
   });

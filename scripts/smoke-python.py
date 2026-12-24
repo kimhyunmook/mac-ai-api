@@ -19,8 +19,13 @@ async def main():
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     native=secrets.token_urlsafe(32)
     environment.update(AI_API_PORT=str(port),DESKTOP_WORKSPACE_TOKEN=native,AI_MAX_OUTPUT_TOKENS='1024',AI_TOOL_ROUNDS='8')
-    command=[str(Path(sys.argv[1]).resolve())] if len(sys.argv)>1 else [sys.executable,'-m','app.main']
-    if len(sys.argv)>1:environment['PATH']='/usr/bin:/bin'
+    runtime = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else None
+    if runtime:
+        command = [str(runtime/'node'), str(runtime/'server.cjs')]
+        environment['MAC_AI_ENGINE'] = str(runtime/'python-api/mac-ai-api')
+        environment['PATH'] = '/usr/bin:/bin'
+    else:
+        command = [str(root/'gui/node_modules/node/bin/node'), str(root/'server/dist/server.cjs')]
     with tempfile.TemporaryDirectory(prefix='mac-ai-python-smoke-') as folder:
         log=Path(folder)/'service.log'
         with log.open('wb') as output:

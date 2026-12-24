@@ -135,18 +135,12 @@ async def register_dataset(state, data, identifier=None, *, source=None):
     identifier = identifier or str(uuid.uuid4())
     async with pool.acquire() as connection:
         async with connection.transaction():
-            await connection.execute(
-                "INSERT INTO mac_ai.datasets(id,name) VALUES($1,$2) ON CONFLICT DO NOTHING", identifier, name
-            )
-            await connection.fetchval("SELECT id FROM mac_ai.datasets WHERE id=$1 FOR UPDATE", identifier)
-            old = await connection.fetchval(
-                "SELECT version FROM mac_ai.dataset_versions WHERE dataset_id=$1 AND digest=$2", identifier, digest
-            )
+            await connection.execute("datasets.service.register_dataset.datasets", identifier, name)
+            await connection.fetchval("datasets.service.register_dataset.datasets2", identifier)
+            old = await connection.fetchval("datasets.service.register_dataset.dataset_versions", identifier, digest)
             if old:
                 return {"id": identifier, "version": old, "digest": digest, "duplicate_version": True}
-            version = await connection.fetchval(
-                "SELECT coalesce(max(version),0)+1 FROM mac_ai.dataset_versions WHERE dataset_id=$1", identifier
-            )
+            version = await connection.fetchval("datasets.service.register_dataset.dataset_versions2", identifier)
             folder = dataset_root(state.settings, identifier, version)
             manifest = await run_blocking(write_version_files, folder, splits)
             validation = {
@@ -156,7 +150,7 @@ async def register_dataset(state, data, identifier=None, *, source=None):
                 "token_length_checked": False,
             }
             await connection.execute(
-                "INSERT INTO mac_ai.dataset_versions(dataset_id,version,digest,manifest,validation,source) VALUES($1,$2,$3,$4,$5,$6)",
+                "datasets.service.register_dataset.dataset_versions3",
                 identifier,
                 version,
                 digest,
@@ -167,16 +161,6 @@ async def register_dataset(state, data, identifier=None, *, source=None):
     return {"id": identifier, "version": version, "digest": digest, "manifest": manifest, "validation": validation}
 
 
-@router.get("/api/datasets")
-async def listing(request: Request):
-    rows = await request.app.state.db.require().fetch(
-        """SELECT d.id,d.name,d.created_at,v.version,v.source FROM mac_ai.datasets d
-        LEFT JOIN LATERAL (SELECT version,source FROM mac_ai.dataset_versions
-        WHERE dataset_id=d.id ORDER BY version DESC LIMIT 1) v ON true ORDER BY d.created_at DESC"""
-    )
-    return {"datasets": [dict(row) for row in rows]}
-
-
 @router.post("/api/datasets", status_code=201)
 async def create(request: Request):
     return await register(request, await request.json())
@@ -184,9 +168,7 @@ async def create(request: Request):
 
 @router.post("/api/datasets/{identifier}/versions", status_code=201)
 async def update(identifier: str, request: Request):
-    if not await request.app.state.db.require().fetchval(
-        "SELECT EXISTS(SELECT 1 FROM mac_ai.datasets WHERE id=$1)", identifier
-    ):
+    if not await request.app.state.db.require().fetchval("datasets.service.update.datasets", identifier):
         raise HTTPException(404, "Dataset not found")
     return await register(request, await request.json(), identifier)
 
@@ -194,9 +176,7 @@ async def update(identifier: str, request: Request):
 @router.post("/api/datasets/{identifier}/validate")
 async def inspect(identifier: str, request: Request):
     state = request.app.state
-    version = await state.db.require().fetchrow(
-        "SELECT * FROM mac_ai.dataset_versions WHERE dataset_id=$1 ORDER BY version DESC LIMIT 1", identifier
-    )
+    version = await state.db.require().fetchrow("datasets.service.inspect.dataset_versions", identifier)
     if not version:
         raise HTTPException(404, "Dataset not found")
     load_verified_splits(state.settings, identifier, version)

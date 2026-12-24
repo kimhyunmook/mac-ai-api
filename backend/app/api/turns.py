@@ -35,9 +35,10 @@ async def run_recorded(app, scope, receive, send, key):
     async def generate():
         # Register before checking the database so a stop between recording and dispatch wins.
         pending = await state.db.require().fetchval(
-            """SELECT EXISTS(SELECT 1 FROM mac_ai.chat_turns
-               WHERE session_id=$1 AND id=$2 AND endpoint=$3 AND status='pending')""",
-            session, turn, scope["path"],
+            "api.turns.generate.chat_turns",
+            session,
+            turn,
+            scope["path"],
         )
         if not pending:
             return await JSONResponse({"error": STOPPED}, 409)(scope, receive, send)

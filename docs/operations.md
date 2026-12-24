@@ -4,17 +4,17 @@
 | --- | --- |
 | `AI_API_KEY` | 공백 없는 32자 이상의 출력 가능한 ASCII 문자열. 프로젝트의 `.env`에서 불러옵니다. |
 | `OLLAMA_MODEL` | 허용할 Ollama 모델 이름. 기본값 `qwen3.5:4b`. |
-| `AI_API_PORT` | Python 수신 포트. 기본값 `8080`. |
+| `AI_API_PORT` | NestJS 수신 포트. 기본값 `8080`. |
 
 ## 외부 기기에서 호출
 
-맥북과 호출 기기를 같은 Tailscale 네트워크에 연결합니다. Python 서버가 실행 중일 때 맥북의 다른 터미널에서 다음 명령을 실행합니다.
+맥북과 호출 기기를 같은 Tailscale 네트워크에 연결합니다. NestJS 서버가 실행 중일 때 맥북의 다른 터미널에서 다음 명령을 실행합니다.
 
 ```sh
 tailscale serve --bg http://127.0.0.1:8080
 ```
 
-Ollama 형식을 쓰는 외부 기기는 출력된 주소의 [`/api/chat`](ollama.md)에 요청합니다. OpenAI SDK의 `base_url`에는 출력된 HTTPS 주소 뒤에 `/v1`을 붙이고, Anthropic SDK에는 출력된 HTTPS 주소를 그대로 넣습니다. 맥북이 깨어 있고, Ollama와 Python 서버가 실행 중이어야 합니다. [Tailscale Serve 문서](https://tailscale.com/docs/reference/tailscale-cli/serve)
+Ollama 형식을 쓰는 외부 기기는 출력된 주소의 [`/api/chat`](ollama.md)에 요청합니다. OpenAI SDK의 `base_url`에는 출력된 HTTPS 주소 뒤에 `/v1`을 붙이고, Anthropic SDK에는 출력된 HTTPS 주소를 그대로 넣습니다. 맥북이 깨어 있고, Ollama와 NestJS 서버가 실행 중이어야 합니다. [Tailscale Serve 문서](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 ## 기존 API
 

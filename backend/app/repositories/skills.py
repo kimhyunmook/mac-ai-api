@@ -18,17 +18,16 @@ class Skills:
         pool = self.db.pool
         if pool is None:
             return {"skills": [], "configured": False}
-        rows = await pool.fetch("SELECT name,description FROM mac_ai.skills WHERE enabled ORDER BY name LIMIT 100")
+        rows = await pool.fetch("repositories.skills.listing.skills")
         return {"skills": [dict(row) for row in rows], "configured": True}
 
     async def resolve(self, name):
         pool = self.db.require()
-        instructions = await pool.fetchval("SELECT instructions FROM mac_ai.skills WHERE name=$1 AND enabled", name)
+        instructions = await pool.fetchval("repositories.skills.resolve.skills", name)
         if instructions is None:
             raise HTTPException(404, "Skill is not available")
         row = await pool.fetchrow(
-            "SELECT t.name,t.description,t.input_schema FROM mac_ai.tools t JOIN mac_ai.skill_tools st "
-            "ON st.tool_name=t.name WHERE st.skill_name=$1 AND t.name='read_skill_reference' AND t.enabled",
+            "repositories.skills.resolve.tools",
             name,
         )
         reference_tool = None
@@ -45,7 +44,7 @@ class Skills:
 
     async def reference(self, skill, path):
         return await self.db.require().fetchval(
-            "SELECT content FROM mac_ai.skill_resources WHERE skill_name=$1 AND path=$2",
+            "repositories.skills.reference.skill_resources",
             skill,
             path,
         )

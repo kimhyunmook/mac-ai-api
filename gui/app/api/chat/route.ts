@@ -137,7 +137,7 @@ export async function POST(request: Request) {
           409: "대화의 프로젝트와 선택한 폴더가 다르거나 해당 대화가 응답 중입니다. 프로젝트와 대화 상태를 확인해 주세요.",
           400: "선택한 모델의 도구 호출 지원 여부와 요청 형식을 확인해 주세요.",
           403: "파일 접근 권한이 만료되었거나 폴더가 변경됐습니다. 앱에서 다시 요청해 주세요.",
-          401: "GUI와 Python 서버의 API 키가 일치하는지 확인해 주세요.",
+          401: "GUI와 NestJS 서버의 API 키가 일치하는지 확인해 주세요.",
           404: "선택한 스킬 또는 Ollama 모델을 사용할 수 없습니다.",
           413: "대화가 모델 컨텍스트 한도를 넘었습니다. 메시지를 줄이거나 AI_CONTEXT_TOKENS를 늘려 주세요.",
           429: "Ollama가 다른 답변을 생성 중입니다. 잠시 후 다시 시도해 주세요.",
@@ -187,7 +187,7 @@ export async function POST(request: Request) {
       }
       const failure = cause instanceof Error ? cause.message : "요청에 실패했습니다.";
       await finish?.({ status: signal.aborted ? "cancelled" : "failed", failure }).catch(console.error);
-      return Response.json({ error: "Python API에 연결할 수 없습니다. 서버가 실행 중인지 확인해 주세요." }, {
+      return Response.json({ error: "NestJS API에 연결할 수 없습니다. 서버가 실행 중인지 확인해 주세요." }, {
         status: 502,
       });
     }

@@ -39,13 +39,13 @@ export async function loadDatabase(table: string | undefined, page: number, key?
   try {
     response = await sessionBackend("/api/admin/database?" + params);
   } catch {
-    return { ...empty, error: "Python 서버에 연결하지 못했습니다. 실행 상태를 확인해 주세요." };
+    return { ...empty, error: "NestJS 서버에 연결하지 못했습니다. 실행 상태를 확인해 주세요." };
   }
   if (!response.ok) {
     await response.body?.cancel();
     const errors: Record<number, string> = {
-      503: "Python 서버의 PostgreSQL 연결 및 API 키 설정을 확인해 주세요.",
-      404: "관리 API를 불러오지 못했습니다. Python 서버를 최신 코드로 다시 실행해 주세요.",
+      503: "NestJS 서버의 PostgreSQL 연결 및 API 키 설정을 확인해 주세요.",
+      404: "관리 API를 불러오지 못했습니다. NestJS 서버를 최신 코드로 다시 실행해 주세요.",
       422: "행 주소의 형식이 올바르지 않습니다.",
     };
     return { ...empty, error: errors[response.status] ?? "데이터베이스에 연결하지 못했습니다." };

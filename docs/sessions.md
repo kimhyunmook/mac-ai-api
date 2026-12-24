@@ -1,10 +1,10 @@
 # 대화 세션과 API 요청 기록
 
-GUI 왼쪽에서 저장한 대화를 선택합니다. 대화의 각 턴에 있는 `POST /api/chat` 또는 `POST /api/agent/chat`을 펼치면 Python API에 보낸 JSON과 받은 응답 본문, HTTP 상태, 콘텐츠 타입이 표시됩니다. API 키는 요청 기록에 포함되지 않습니다. 첫 전송 시 세션이 생성되고 첫 메시지로 제목을 설정합니다.
+GUI 왼쪽에서 저장한 대화를 선택합니다. 대화의 각 턴에 있는 `POST /api/chat` 또는 `POST /api/agent/chat`을 펼치면 NestJS API에 보낸 JSON과 받은 응답 본문, HTTP 상태, 콘텐츠 타입이 표시됩니다. API 키는 요청 기록에 포함되지 않습니다. 첫 전송 시 세션이 생성되고 첫 메시지로 제목을 설정합니다.
 
 ## 요청 이력과 컨텍스트 관리
 
-GUI는 브라우저에서 세션 ID와 이번 사용자 메시지만 보냅니다. Python compose 서비스가 PostgreSQL의 이전 질문과 답변 쌍에서 `messages`와 요약을 구성하고 Next.js가 중계합니다. 이전에 저장된 요청도 메시지 수가 `1, 3, 5, 7`처럼 늘어 이력을 포함하고 있었습니다. 다만 대화가 길어져도 계속 전체 이력을 보내던 한계가 있어 아래 정책을 적용합니다.
+GUI는 브라우저에서 세션 ID와 이번 사용자 메시지만 보냅니다. Python compose 서비스가 NestJS에서 받은 이전 질문과 답변 쌍에서 `messages`와 요약을 구성하고 Next.js가 중계합니다. 이전에 저장된 요청도 메시지 수가 `1, 3, 5, 7`처럼 늘어 이력을 포함하고 있었습니다. 다만 대화가 길어져도 계속 전체 이력을 보내던 한계가 있어 아래 정책을 적용합니다.
 
 - 대화 턴 수만으로 자르지 않고, `AI_CONTEXT_TOKENS` 예산을 우선합니다. 기본값은 `65536`이며 허용 범위는 `2048`~`262144`입니다. 프롬프트 입력에는 컨텍스트의 최대 75%를 사용하고 나머지는 생성 출력과 템플릿 오버헤드에 남깁니다.
 - 예산 안에서는 최근 대화 최대 8턴(사용자·어시스턴트 쌍)을 통째로 보냅니다. 메시지 크기가 크면 8턴보다 적게 유지합니다. 토큰 수는 UTF-8 바이트 기반 보수 추정치이므로 실제 토크나이저와 일치한다고 보장하지 않습니다.
@@ -42,7 +42,7 @@ Ollama 문서는 요청마다 `messages`를 대화 이력으로 넘기도록 정
 - OpenAI Conversations의 지속적인 대화 식별자와 항목 개념을 참고해 서버에서 세션 ID를 부여하고 턴을 정렬합니다. [OpenAI Conversation state](https://developers.openai.com/api/docs/guides/conversation-state)
 - Anthropic Messages 및 Ollama Chat 형식에 맞춰 `role`과 `content`가 있는 이전 성공 메시지를 다음 모델 요청에 포함합니다. [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) · [Ollama Chat](https://docs.ollama.com/api/chat)
 - Ollama 컨텍스트는 모델 입력+출력 토큰 한도와 메모리 비용을 고려합니다. [Ollama Context length](https://docs.ollama.com/context-length)
-- 요청 JSON은 PostgreSQL JSONB에 보관합니다. 응답은 Python API가 반환한 JSON 문자열이나 NDJSON 줄을 그대로 표시하기 위해 text로 보관합니다. JSONB는 요청의 구조와 값을 보존하며 공백이나 키 순서는 다시 포맷될 수 있습니다. [PostgreSQL JSON 타입](https://www.postgresql.org/docs/15/datatype-json.html) · [Ollama 스트리밍](https://docs.ollama.com/api/streaming)
+- 요청 JSON은 PostgreSQL JSONB에 보관합니다. 응답은 NestJS API가 반환한 JSON 문자열이나 NDJSON 줄을 그대로 표시하기 위해 text로 보관합니다. JSONB는 요청의 구조와 값을 보존하며 공백이나 키 순서는 다시 포맷될 수 있습니다. [PostgreSQL JSON 타입](https://www.postgresql.org/docs/15/datatype-json.html) · [Ollama 스트리밍](https://docs.ollama.com/api/streaming)
 
 ## PostgreSQL 구조
 
@@ -56,7 +56,7 @@ Ollama 문서는 요청마다 `messages`를 대화 이력으로 넘기도록 정
 
 요청과 사용자 메시지는 생성 전에 하나의 트랜잭션으로 기록합니다. 성공하면 응답과 어시스턴트 메시지를 함께 저장합니다. 실패하거나 취소된 턴도 요청 확인을 위해 보관합니다. 세션당 진행 중인 턴은 하나입니다. 대화를 다시 열어도 입력창의 **생성 중지**로 중단할 수 있습니다. `POST /api/sessions/{session}/turns/{turn}/cancel`은 지정한 진행 중 요청만 취소하고 같은 서버의 해당 실행이 정리될 때까지 기다립니다. 실행이 사라진 경우 남아 있는 진행 상태만 해제합니다. 이미 적용된 파일 변경은 유지됩니다. 프로세스가 종료되어 기록이 남아 있으면 10분이 지난 다음 같은 세션에서 새 요청을 보낼 때 실패 상태로 정리합니다. 스트리밍 본문 기록 상한은 384 KiB이며, 이를 넘은 턴은 실패 상태와 저장된 구간을 확인할 수 있습니다.
 
-세션 기록은 GUI가 실행한 Python API 테스트 호출에 적용됩니다. Python의 기존 채팅 엔드포인트를 외부 SDK에서 직접 호출하는 경우 기존 요청 형식으로 동작합니다. 한 개의 게이트웨이 API 키가 세션 목록에 접근하므로 지금 구성은 단일 사용자용입니다.
+세션 기록은 GUI가 실행한 NestJS API 테스트 호출에 적용됩니다. Python의 기존 채팅 엔드포인트를 외부 SDK에서 직접 호출하는 경우 기존 요청 형식으로 동작합니다. 한 개의 게이트웨이 API 키가 세션 목록에 접근하므로 지금 구성은 단일 사용자용입니다.
 
 ## 관련 파일
 

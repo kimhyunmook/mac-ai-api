@@ -9,6 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "desktop:dev": "node scripts/desktop-dev.mjs",
     "desktop:build": "tauri build",
+    "postdesktop:build": "node scripts/verify-desktop.mjs",
     "desktop:bundle-local": "node scripts/bundle-local.mjs"
   },
   "dependencies": {

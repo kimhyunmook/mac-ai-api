@@ -156,15 +156,12 @@ class Mcp:
                 continue
             configured.append(name)
             await self.db.pool.execute(
-                """INSERT INTO mac_ai.mcp_servers(id,transport,endpoint) VALUES($1,'http',$2)
-                ON CONFLICT(id) DO UPDATE SET endpoint=excluded.endpoint,
-                enabled=CASE WHEN mac_ai.mcp_servers.endpoint=excluded.endpoint THEN mac_ai.mcp_servers.enabled ELSE false END""",
+                "providers.mcp.configure.mcp_servers",
                 name,
                 entry.url,
             )
         await self.db.pool.execute(
-            """UPDATE mac_ai.mcp_servers SET enabled=false,status='disconnected'
-            WHERE transport='http' AND NOT id=ANY($1::text[]) AND enabled""",
+            "providers.mcp.configure.mcp_servers2",
             configured,
         )
 
@@ -175,7 +172,7 @@ class Mcp:
     async def _monitor(self):
         while True:
             try:
-                for server in await self.db.pool.fetch("SELECT * FROM mac_ai.mcp_servers WHERE enabled ORDER BY id"):
+                for server in await self.db.pool.fetch("providers.mcp._monitor.mcp_servers"):
                     with contextlib.suppress(McpError):
                         await self.sync(server)
             except Exception:
@@ -204,7 +201,7 @@ class Mcp:
     async def sync(self, server, *, force=False):
         name = server["id"]
         async with self.sync_lock:
-            if not await self.db.pool.fetchval("SELECT enabled FROM mac_ai.mcp_servers WHERE id=$1", name):
+            if not await self.db.pool.fetchval("providers.mcp.sync.mcp_servers", name):
                 return
             try:
                 connection = self.connection(server)
@@ -217,7 +214,7 @@ class Mcp:
                 self.catalog[name] = {tool["name"]: tool for tool in tools}
             except McpError as error:
                 self.catalog.pop(name, None)
-                await self.db.pool.execute("UPDATE mac_ai.mcp_servers SET status=$2 WHERE id=$1", name, str(error))
+                await self.db.pool.execute("providers.mcp.sync.mcp_servers2", name, str(error))
                 raise
 
     async def save_catalog(self, name, tools):
@@ -241,11 +238,7 @@ class Mcp:
                 ):
                     policy = "read"
                 await db.execute(
-                    """INSERT INTO mac_ai.tools(name,description,input_schema,output_schema,enabled,mcp_server_id,
-                    mcp_name,policy,available,last_synced_at) VALUES($1,$2,$3,$4,false,$5,$6,$7,true,now())
-                    ON CONFLICT(mcp_server_id,mcp_name) DO UPDATE SET description=excluded.description,
-                    input_schema=excluded.input_schema,output_schema=excluded.output_schema,policy=excluded.policy,
-                    available=true,last_synced_at=now()""",
+                    "providers.mcp.save_catalog.tools",
                     alias,
                     (tool.get("description") or remote)[:4096],
                     schema,
@@ -256,11 +249,11 @@ class Mcp:
                 )
                 seen.append(remote)
             await db.execute(
-                "UPDATE mac_ai.tools SET available=false WHERE mcp_server_id=$1 AND NOT mcp_name=ANY($2::text[])",
+                "providers.mcp.save_catalog.tools2",
                 name,
                 seen,
             )
-            await db.execute("UPDATE mac_ai.mcp_servers SET status='connected',last_synced_at=now() WHERE id=$1", name)
+            await db.execute("providers.mcp.save_catalog.mcp_servers", name)
 
     async def eligible(self, task, scope, selected_skill, approval):
         pool = self.db.pool
@@ -269,7 +262,7 @@ class Mcp:
         workspace = scope is not None and scope.fd is not None and task and task.kind != "chat"
         if not workspace and not selected_skill:
             return []
-        for server in await pool.fetch("SELECT * FROM mac_ai.mcp_servers WHERE enabled ORDER BY id"):
+        for server in await pool.fetch("providers.mcp.eligible.mcp_servers"):
             if (server["id"] == "filesystem" and not workspace) or (
                 server["id"] != "filesystem" and not selected_skill
             ):
@@ -277,11 +270,7 @@ class Mcp:
             with contextlib.suppress(McpError):
                 await self.sync(server)
         records = await pool.fetch(
-            """SELECT t.* FROM mac_ai.tools t JOIN mac_ai.mcp_servers s ON s.id=t.mcp_server_id
-            WHERE t.available AND t.enabled AND s.enabled AND s.status='connected' AND t.policy<>'catalog'
-            AND ((s.id='filesystem' AND $1::boolean) OR (s.id<>'filesystem' AND EXISTS (
-                SELECT 1 FROM mac_ai.skill_tools st WHERE st.tool_name=t.name AND st.skill_name=$2)))
-            ORDER BY (t.policy='approved_write' AND $3::boolean) DESC,(s.id='filesystem') DESC,t.name""",
+            "providers.mcp.eligible.tools",
             bool(workspace),
             selected_skill,
             approval,
@@ -306,8 +295,7 @@ class Mcp:
     async def authorize(self, row):
         server = row["mcp_server_id"]
         enabled = await self.db.pool.fetchval(
-            """SELECT t.enabled AND t.available AND s.enabled AND t.policy=$2 FROM mac_ai.tools t
-            JOIN mac_ai.mcp_servers s ON s.id=t.mcp_server_id WHERE t.name=$1""",
+            "providers.mcp.authorize.tools",
             row["name"],
             row["policy"],
         )
@@ -319,13 +307,11 @@ class Mcp:
         await self.authorize(row)
         connection = self.connections[server]
         if connection.dirty:
-            status = await self.db.pool.fetchrow("SELECT * FROM mac_ai.mcp_servers WHERE id=$1", server)
+            status = await self.db.pool.fetchrow("providers.mcp.call.mcp_servers", server)
             await self.sync(status)
             if self.catalog.get(server, {}).get(row["mcp_name"], {}).get("inputSchema") != row["input_schema"]:
                 raise McpError("MCP_SCHEMA_CHANGED")
-            enabled = await self.db.pool.fetchval(
-                "SELECT available AND enabled AND policy=$2 FROM mac_ai.tools WHERE name=$1", row["name"], row["policy"]
-            )
+            enabled = await self.db.pool.fetchval("providers.mcp.call.tools", row["name"], row["policy"])
             if not enabled:
                 raise McpError("ACCESS_DENIED")
         value = await connection.request("call", name=row["mcp_name"], args=arguments)

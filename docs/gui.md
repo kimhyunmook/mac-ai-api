@@ -1,6 +1,6 @@
 # Next.js 채팅 화면
 
-Python 서버가 실행 중인 상태에서 다른 터미널을 열고 실행하세요.
+NestJS 서버가 실행 중인 상태에서 다른 터미널을 열고 실행하세요.
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
@@ -12,7 +12,7 @@ npm run dev
 
 [http://127.0.0.1:3000](http://127.0.0.1:3000)을 열어 Ollama에 메시지를 보내세요. Enter로 전송하고 Shift+Enter로 줄을 바꿀 수 있습니다. 대화는 PostgreSQL에 저장됩니다. 왼쪽에서 세션을 열고 각 턴의 [API 요청·응답](sessions.md)을 확인할 수 있습니다. 화면은 운영체제의 밝은 모드와 어두운 모드 설정을 따릅니다. 스킬 선택은 메시지 입력창 아래에 있습니다.
 
-브라우저는 Next.js의 `/api/chat`으로 현재 메시지와 세션 ID를 보냅니다. Next.js가 Python의 세션 compose API로 저장된 최근 턴과 요약을 요청하고 실제 채팅 요청으로 중계합니다. 이력 조회·요약·체크포인트는 Python에서 처리합니다. 실제 Ollama 요청 본문은 각 턴의 API 기록에서 확인할 수 있습니다. API 무상태와 요약 기준은 [세션·컨텍스트 문서](sessions.md)를 참고하세요. Python API 포트를 변경했다면 GUI도 같은 `AI_API_PORT`로 시작하세요. 모델 선택은 Python API에서 읽습니다.
+브라우저는 Next.js의 `/api/chat`으로 현재 메시지와 세션 ID를 보냅니다. Next.js가 NestJS의 세션 compose API로 저장된 최근 턴과 요약을 요청하고 실제 채팅 요청으로 중계합니다. NestJS가 이력 조회와 체크포인트를 관리하고 Python이 요약을 생성합니다. 실제 Ollama 요청 본문은 각 턴의 API 기록에서 확인할 수 있습니다. API 무상태와 요약 기준은 [세션·컨텍스트 문서](sessions.md)를 참고하세요. NestJS API 포트를 변경했다면 GUI도 같은 `AI_API_PORT`로 시작하세요. 모델 선택은 NestJS API에서 읽습니다.
 
 ## API 훅과 렌더링
 
@@ -42,9 +42,9 @@ GUI를 수정하는 에이전트는 [gui/AGENTS.md](../gui/AGENTS.md)를 통해 
 - [화면과 대화 상태](../gui/app/components/chat/chat.tsx)
 - [화면 스타일](../gui/app/css/globals.css)
 - [서버 측 API 연결](../gui/app/api/chat/route.ts)
-- [Python·Ollama 아키텍처](../agent.md)
+- [Python·Ollama 아키텍처](../AGENT.md)
 
-GUI는 루프백 주소에 수신하며 맥북에서 테스트하도록 구성되어 있습니다. 외부 기기에서 Python API를 호출하는 방법은 [운영 문서](operations.md#외부-기기에서-호출)를 참고하세요.
+GUI는 루프백 주소에 수신하며 맥북에서 테스트하도록 구성되어 있습니다. 외부 기기에서 NestJS API를 호출하는 방법은 [운영 문서](operations.md#외부-기기에서-호출)를 참고하세요.
 
 Tauri 네이티브 앱 실행·패키징과 프로젝트 파일 첨부는 [데스크톱 문서](desktop.md)를 참고하세요.
 

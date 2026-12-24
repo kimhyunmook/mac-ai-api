@@ -722,7 +722,7 @@ async def test_session_memory_replaces_retains_and_clears_without_advancing_hist
         writes = 0
 
         async def execute(self, sql, session_id, memory, version):
-            assert "AND session_memory_version=$3" in sql
+            assert sql == "services.context.compose.chat_sessions2"
             assert "summary_through_turn_id" not in sql
             assert session_id == 1
             if self.row["session_memory_version"] != version:

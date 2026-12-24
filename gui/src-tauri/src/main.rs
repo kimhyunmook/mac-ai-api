@@ -138,9 +138,9 @@ fn main() {
                     let guard = std::net::TcpListener::bind(format!("127.0.0.1:{port}"))?;
                     drop(guard);
                     app.state::<Services>().0.lock().unwrap().push(
-                        Command::new(root.join("backend/.venv/bin/python"))
-                            .args(["-m", "app.main"])
-                            .current_dir(root.join("backend"))
+                        Command::new(root.join("gui/node_modules/node/bin/node"))
+                            .arg(root.join("server/dist/server.cjs"))
+                            .current_dir(root.join("server"))
                             .env("DESKTOP_PARENT_PID", std::process::id().to_string())
                             .envs(settings)
                             .spawn()?,
@@ -175,7 +175,10 @@ fn main() {
                     let services = app.state::<Services>();
                     drop(api_guard);
                     services.0.lock().unwrap().push(
-                        Command::new(runtime.join("python-api/mac-ai-api"))
+                        Command::new(runtime.join("node"))
+                            .arg(runtime.join("server.cjs"))
+                            .current_dir(&runtime)
+                            .env("MAC_AI_ENGINE", runtime.join("python-api/mac-ai-api"))
                             .env("DESKTOP_PARENT_PID", std::process::id().to_string())
                             .envs(&settings)
                             .spawn()?,
@@ -186,7 +189,13 @@ fn main() {
                             .arg(runtime.join("next-parent.mjs"))
                             .current_dir(runtime.join("next"))
                             .env("DESKTOP_PARENT_PID", std::process::id().to_string())
-                            .envs(&settings)
+                            .envs(settings.iter().filter(|(key, _)| matches!(key.as_str(),
+                                "AI_API_KEY" | "AI_API_PORT" | "AI_CONTEXT_TOKENS" | "AI_MAX_OUTPUT_TOKENS" | "AI_REQUEST_TIMEOUT_SECONDS")))
+                            .env_remove("DATABASE_URL")
+                            .env_remove("HUGGINGFACE_API_KEY")
+                            .env_remove("DESKTOP_WORKSPACE_TOKEN")
+                            .env_remove("MCP_EXTERNAL_SERVERS")
+                            .env_remove("SERVICE_TOKEN")
                             .env("HOSTNAME", "127.0.0.1")
                             .env("PORT", "43127")
                             .env("NEXT_TELEMETRY_DISABLED", "1")
@@ -210,7 +219,7 @@ fn main() {
                 loop {
                     for child in app.state::<Services>().0.lock().unwrap().iter_mut() {
                         if child.try_wait()?.is_some() {
-                            return Err("Python API stopped; check backend settings".into());
+                            return Err("NestJS or AI Engine stopped; check backend settings".into());
                         }
                     }
                     // /ready also probes Ollama. The dashboard must open even when inference is offline.
@@ -225,7 +234,7 @@ fn main() {
                         break;
                     }
                     if started.elapsed() > Duration::from_secs(45) {
-                        return Err("Python readiness timed out".into());
+                        return Err("Service readiness timed out".into());
                     }
                     std::thread::sleep(Duration::from_millis(200));
                 }

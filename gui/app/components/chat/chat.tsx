@@ -519,7 +519,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
                 </div>
             )}
             {(skills.isError || registry.unavailable) && <p className="hint" role="status">스킬 목록을 불러올 수 없습니다.</p>}
-            {registry.configured === false && <p className="hint">스킬을 사용하려면 Python 서버에 PostgreSQL을 연결하세요.</p>}
+            {registry.configured === false && <p className="hint">스킬을 사용하려면 NestJS 서버에 PostgreSQL을 연결하세요.</p>}
           </div>
         </main>
         </ResizableSidebar>

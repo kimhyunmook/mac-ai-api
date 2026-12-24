@@ -20,3 +20,6 @@ backend/.python/
 
 test
 test/**/*
+/server/node_modules/
+/server/generated/
+/server/dist/

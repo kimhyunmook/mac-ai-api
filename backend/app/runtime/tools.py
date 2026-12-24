@@ -156,8 +156,7 @@ class ToolExecutor:
         audit = None
         try:
             audit = await pool.fetchval(
-                """INSERT INTO mac_ai.mcp_tool_events(task_id,tool_name,status,latency_ms)
-                VALUES($1,$2,'running',0) RETURNING id""",
+                "runtime.tools.mcp_call.mcp_tool_events",
                 self.run.id,
                 name,
             )
@@ -183,7 +182,7 @@ class ToolExecutor:
             if audit is not None:
                 try:
                     await pool.execute(
-                        "UPDATE mac_ai.mcp_tool_events SET status=$2,latency_ms=$3 WHERE id=$1",
+                        "runtime.tools.mcp_call.mcp_tool_events2",
                         audit,
                         status,
                         (monotonic() - started) * 1000,

@@ -11,11 +11,6 @@ from app.services.workspace import read_raw, relative
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 
-@router.get("/api/skills")
-async def skills(request: Request):
-    return await request.app.state.skills.listing()
-
-
 @router.post("/api/local/workspace")
 async def grant(request: Request):
     workspace = request.app.state.workspace

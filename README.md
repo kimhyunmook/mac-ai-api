@@ -1,6 +1,6 @@
 # mac-ai-api
 
-Mac의 Ollama를 Python FastAPI 서버, Next.js 채팅 화면, Tauri 데스크톱 앱으로 사용하는 로컬 AI 프로젝트입니다. PostgreSQL의 기존 대화·스킬·모델 설정을 유지합니다. 현재 선택 모델은 DB 설정을 따르며, 서버 전환 과정에서 모델을 변경하거나 다운로드하지 않습니다.
+Mac의 Ollama를 NestJS 서비스와 Python AI Engine, Next.js 채팅 화면, Tauri 데스크톱 앱으로 사용하는 로컬 AI 프로젝트입니다. PostgreSQL의 기존 대화·스킬·모델 설정을 유지합니다. 현재 선택 모델은 DB 설정을 따르며, 서버 전환 과정에서 모델을 변경하거나 다운로드하지 않습니다.
 
 ## 준비
 
@@ -11,11 +11,14 @@ cd ~/Desktop/back/mac-ai-api
 uv sync --locked --project backend
 cd gui
 npm ci
+export PATH="$PWD/node_modules/node/bin:$PATH"
+npm ci --prefix ../server
+npm run build --prefix ../server
 ```
 
 이번 전환에서는 `backend/.venv`와 프로젝트 안의 Python 3.12를 설치해 두었습니다. 기존 `.env`를 그대로 사용합니다. 새 환경은 [.env.example](.env.example)을 참고해 API 키와 DB 연결을 설정하세요. 비밀 키는 앱 번들에 넣지 않습니다.
 
-Ollama 앱과 PostgreSQL Docker 컨테이너를 먼저 실행하세요. 현재 사용 중인 컨테이너 이름은 `distracted_murdock`입니다. `docker ps -a`로 실제 이름을 확인할 수 있습니다. 이미 실행 중인 Ollama에 `ollama serve`를 중복 실행하지 마세요. Python API 시작 시 기존 SQLx 이력과 체크섬을 확인하고 추가 마이그레이션을 적용합니다.
+Ollama 앱과 PostgreSQL Docker 컨테이너를 먼저 실행하세요. 현재 사용 중인 컨테이너 이름은 `distracted_murdock`입니다. `docker ps -a`로 실제 이름을 확인할 수 있습니다. 이미 실행 중인 Ollama에 `ollama serve`를 중복 실행하지 마세요. 첫 설치 또는 업그레이드 전 [Prisma 전환 및 백업 절차](docs/nest-migration.md)를 따르세요. 앱은 마이그레이션을 자동 실행하지 않습니다.
 
 ## Tauri 앱 실행
 
@@ -24,32 +27,32 @@ cd ~/Desktop/back/mac-ai-api/gui
 npm run desktop:dev
 ```
 
-Next.js `127.0.0.1:3000`과 **Python API `127.0.0.1:8080`**를 함께 실행합니다. 별도 API 서버를 먼저 실행하지 않아도 됩니다. 기존 프로젝트의 해당 포트 서버만 식별해 종료하고 다시 시작합니다. 다른 프로그램이 점유한 포트는 종료하지 않습니다. Ollama·PostgreSQL은 정리 대상이 아닙니다.
+Next.js `127.0.0.1:3000`과 **NestJS API `127.0.0.1:8080`**를 함께 실행합니다. 별도 API 서버를 먼저 실행하지 않아도 됩니다. 포트가 사용 중이면 기존 프로세스를 유지하고 실행을 중단합니다. Ollama·PostgreSQL은 정리 대상이 아닙니다.
 
 프로젝트 `.env`를 읽으며 `AI_API_PORT`로 API 포트를 바꿀 수 있습니다. 폴더를 선택하면 해당 폴더에 한정해 검색·읽기·생성·수정·이동·삭제 도구를 사용할 수 있습니다. 앱은 `Cmd+Q`, 개발 터미널은 `Ctrl+C`로 종료합니다. Python 자식 프로세스도 정리됩니다.
 
-## Python API만 실행
+## NestJS API만 실행
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
 set -a
 source ./.env
 set +a
-cd backend
-.venv/bin/python -m app.main
+gui/node_modules/node/bin/node server/dist/server.cjs
 ```
 
-다른 터미널에서 `curl --fail http://127.0.0.1:8080/health`로 프로세스를 확인합니다. 인증된 `GET /ready`는 PostgreSQL(설정된 경우)과 Ollama 연결을 확인합니다. API 키는 `Authorization: Bearer ...` 헤더로 보냅니다. 종료는 `Ctrl+C`입니다.
+다른 터미널에서 `curl --fail http://127.0.0.1:8080/health`로 프로세스를 확인합니다. 인증된 `GET /ready`는 PostgreSQL과 Ollama 연결을 확인합니다. API 키는 `Authorization: Bearer ...` 헤더로 보냅니다. 종료는 `Ctrl+C`입니다.
 
 ## 일반 Next.js 실행
 
-위 Python API를 먼저 실행한 뒤 다른 터미널에서 실행합니다.
+위 NestJS API를 먼저 실행한 뒤 다른 터미널에서 실행합니다.
 
 ```sh
 cd ~/Desktop/back/mac-ai-api
 set -a
 source ./.env
 set +a
+unset DATABASE_URL HUGGINGFACE_API_KEY DESKTOP_WORKSPACE_TOKEN MCP_EXTERNAL_SERVERS
 cd gui
 npm run dev
 ```
@@ -65,7 +68,7 @@ npm run desktop:bundle-local
 
 생성 위치: `gui/src-tauri/target/release/bundle/macos/Mac AI.app`. 표준 Tauri 빌드는 `npm run desktop:build`이며 파일 감시가 제한된 환경에서는 위 로컬 빌드를 사용합니다.
 
-배포 앱은 Python 인터프리터·라이브러리와 Node/Next.js SSR을 포함합니다. 설치 PC의 Python에 의존하지 않습니다. GUI `43127`, Python API `43128` 모두 루프백에만 수신합니다. 설정 파일은 `~/Library/Application Support/local.mac-ai.desktop/.env`입니다. 프로젝트 `.env`를 번들에 복사하지 않으므로 기존 DB를 사용할 때는 앱 설정의 `DATABASE_URL`을 확인하세요. 현재 빌드는 이 Mac의 arm64용이며 로컬 ad-hoc 서명입니다. 외부 배포용 Developer ID 서명·공증은 별도입니다.
+배포 앱은 Python 인터프리터·라이브러리와 Node/Next.js SSR을 포함합니다. 설치 PC의 Python에 의존하지 않습니다. GUI `43127`, NestJS API `43128` 모두 루프백에만 수신합니다. 설정 파일은 `~/Library/Application Support/local.mac-ai.desktop/.env`입니다. 프로젝트 `.env`를 번들에 복사하지 않으므로 기존 DB를 사용할 때는 앱 설정의 `DATABASE_URL`을 확인하세요. 현재 빌드는 이 Mac의 arm64용이며 로컬 ad-hoc 서명입니다. 외부 배포용 Developer ID 서명·공증은 별도입니다.
 
 ## 검증
 
@@ -80,14 +83,15 @@ node --test scripts/desktop-ports.test.mjs
 cargo check --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-백업한 로컬 DB 통합 검증은 루트에서 `MAC_AI_LIVE_TEST=1 backend/.venv/bin/pytest backend/tests/test_live_database.py`로 명시 실행합니다. 고유한 테스트 세션과 데이터셋만 만들고 해당 행을 정리합니다. 실제 Ollama 호출을 포함하는 검증은 `backend/.venv/bin/python scripts/smoke-python.py`이며 임시 루프백 포트의 테스트 서버는 종료합니다.
+[서버 분리 문서](docs/nest-migration.md)의 통합 테스트는 별도 임시 DB에서만 실행합니다. 실제 Ollama 호출 검증은 `backend/.venv/bin/python scripts/smoke-python.py`를 사용합니다.
 
 학습은 현재 비활성입니다. Apple M5·16GB에서 Qwen3.5-4B의 실제 MLX LoRA·양자화·라이선스·변환 호환성을 검증하지 않았습니다. 데이터셋 버전 관리와 별도 worker 기반은 구현했으며 대용량 체크포인트 다운로드, 학습, 모델 교체는 실행하지 않았습니다.
 
 ## 필요한 문서
 
-- [전체 구조와 기능별 코드](agent.md)
-- [Python 전환 결과·검증·롤백](docs/python-migration.md)
+- [전체 구조와 기능별 코드](AGENT.md)
+- [NestJS 전환과 롤백](docs/nest-migration.md)
+- [이전 Python 전환 결과·검증·롤백](docs/python-migration.md)
 - [데이터셋·MLX 학습 기반과 제한](docs/training.md)
 - [Tauri 실행과 설정](docs/desktop.md)
 - [기본 PC 도구와 파일 변경](docs/local-tools.md)

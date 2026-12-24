@@ -23,7 +23,7 @@ async function forward(request: Request) {
     });
     return new Response(response.body, { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   } catch {
-    return Response.json({ error: "Python MCP 서비스에 연결하지 못했습니다." }, { status: 502 });
+    return Response.json({ error: "MCP 서비스에 연결하지 못했습니다." }, { status: 502 });
   }
 }
 export { forward as GET, forward as POST };

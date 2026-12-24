@@ -9,7 +9,6 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-import asyncpg
 import psutil
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.datasets.hub import REPO_PATTERN, REVISION_PATTERN, licenses, safe_file
 from app.datasets.preprocess import Category, ConversionError, Mapping, convert
 from app.datasets.service import register_dataset
+from app.repositories.database import Conflict
 from app.services.blocking import run_blocking
 
 ACTIVE = ("queued", "downloading", "processing", "finalizing")
@@ -85,17 +85,14 @@ class Imports:
     async def recover(self):
         if not self.state.db.pool:
             return
-        for job in await self.state.db.pool.fetch(
-            "SELECT id,owner_pid,owner_started FROM mac_ai.hf_import_jobs WHERE status=ANY($1::text[])", list(ACTIVE)
-        ):
+        for job in await self.state.db.pool.fetch("datasets.import_jobs.recover.hf_import_jobs", list(ACTIVE)):
             try:
                 alive = abs(psutil.Process(job["owner_pid"]).create_time() - job["owner_started"]) < 0.1
             except psutil.Error:
                 alive = False
             if not alive:
                 await self.state.db.pool.execute(
-                    """UPDATE mac_ai.hf_import_jobs SET status='interrupted',failure=$2,finished_at=now()
-                    WHERE id=$1 AND owner_pid=$3 AND owner_started=$4 AND status=ANY($5::text[])""",
+                    "datasets.import_jobs.recover.hf_import_jobs2",
                     job["id"],
                     "서버가 종료되었습니다. 원본 revision에서 다시 시도할 수 있습니다.",
                     job["owner_pid"],
@@ -119,9 +116,7 @@ class Imports:
         try:
             if retry:
                 result = await pool.execute(
-                    """UPDATE mac_ai.hf_import_jobs SET status='queued',owner_pid=$2,owner_started=$3,
-                    bytes_downloaded=0,stats=NULL,failure=NULL,finished_at=NULL
-                    WHERE id=$1 AND status=ANY($4::text[])""",
+                    "datasets.import_jobs.start.hf_import_jobs",
                     retry,
                     *owner,
                     list(RETRYABLE),
@@ -130,8 +125,7 @@ class Imports:
                     raise HTTPException(409, "이 작업은 다시 시도할 수 없습니다.")
             else:
                 await pool.execute(
-                    """INSERT INTO mac_ai.hf_import_jobs(id,repo,revision,license,status,config,files,bytes_total,owner_pid,owner_started)
-                    VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9)""",
+                    "datasets.import_jobs.start.hf_import_jobs2",
                     identifier,
                     info.id,
                     info.sha,
@@ -141,7 +135,7 @@ class Imports:
                     total,
                     *owner,
                 )
-        except asyncpg.UniqueViolationError:
+        except Conflict:
             raise HTTPException(409, "다른 Hugging Face 가져오기가 실행 중입니다.") from None
         self.current = identifier
         self.stop = threading.Event()
@@ -150,7 +144,7 @@ class Imports:
 
     async def cancel(self, identifier):
         pool = self.state.db.require()
-        row = public(await pool.fetchrow("SELECT * FROM mac_ai.hf_import_jobs WHERE id=$1", identifier))
+        row = public(await pool.fetchrow("datasets.import_jobs.cancel.hf_import_jobs", identifier))
         if row["status"] not in ACTIVE:
             return row
         if identifier != self.current or self.task is None or self.task.done():
@@ -168,7 +162,7 @@ class Imports:
 
     async def retry(self, identifier):
         pool = self.state.db.require()
-        row = public(await pool.fetchrow("SELECT * FROM mac_ai.hf_import_jobs WHERE id=$1", identifier))
+        row = public(await pool.fetchrow("datasets.import_jobs.retry.hf_import_jobs", identifier))
         if row["status"] not in RETRYABLE:
             raise HTTPException(409, "이 작업은 다시 시도할 수 없습니다.")
         return await self.start(ImportRequest.model_validate(row["config"]), retry=identifier)
@@ -183,7 +177,7 @@ class Imports:
         try:
             if stop.is_set():
                 raise asyncio.CancelledError
-            await pool.execute("UPDATE mac_ai.hf_import_jobs SET status='downloading' WHERE id=$1", identifier)
+            await pool.execute("datasets.import_jobs.run.hf_import_jobs", identifier)
             directory = self.state.settings.ai_data_dir / "hf-imports"
             directory.mkdir(parents=True, mode=0o700, exist_ok=True)
             with TemporaryDirectory(prefix="download-", dir=directory) as temporary:
@@ -209,16 +203,14 @@ class Imports:
                             output.write(chunk)
                             digest.update(chunk)
                             if size - last_report >= 1024**2:
-                                await pool.execute(
-                                    "UPDATE mac_ai.hf_import_jobs SET bytes_downloaded=$2 WHERE id=$1", identifier, size
-                                )
+                                await pool.execute("datasets.import_jobs.run.hf_import_jobs2", identifier, size)
                                 last_report = size
                     if file["size"] is not None and file["size"] != read_bytes:
                         raise HTTPException(502, "원본 메타데이터와 다운로드 바이트 수가 일치하지 않습니다.")
                     paths.append(path)
                     hashes.append({"path": file["path"], "sha256": digest.hexdigest(), "bytes": read_bytes})
                 await pool.execute(
-                    "UPDATE mac_ai.hf_import_jobs SET status='processing',bytes_downloaded=$2 WHERE id=$1",
+                    "datasets.import_jobs.run.hf_import_jobs3",
                     identifier,
                     size,
                 )
@@ -246,7 +238,7 @@ class Imports:
                     raise asyncio.CancelledError
                 stage = "save"
                 self.finalizing = True
-                await pool.execute("UPDATE mac_ai.hf_import_jobs SET status='finalizing' WHERE id=$1", identifier)
+                await pool.execute("datasets.import_jobs.run.hf_import_jobs4", identifier)
                 if config.keep_raw or config.download_only:
                     target = directory / identifier
                     if not target.exists():
@@ -275,8 +267,7 @@ class Imports:
         finally:
             try:
                 await pool.execute(
-                    """UPDATE mac_ai.hf_import_jobs SET status=$2,failure=$3,bytes_downloaded=$4,stats=$5,
-                    dataset_id=$6,dataset_version=$7,finished_at=now() WHERE id=$1""",
+                    "datasets.import_jobs.run.hf_import_jobs5",
                     identifier,
                     status,
                     failure,

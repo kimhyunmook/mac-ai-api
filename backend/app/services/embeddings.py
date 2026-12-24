@@ -13,12 +13,6 @@ CATALOG = {
     "qwen3-embedding:0.6b": (0.64, 4, "작은 메모리 사용량과 빠른 색인"),
     "qwen3-embedding:8b": (4.7, 16, "다국어 문서와 코드 검색 · 고성능"),
 }
-SOURCE = """
- FROM mac_ai.chat_messages m JOIN mac_ai.chat_turns t ON t.id=m.turn_id
- LEFT JOIN mac_ai.chat_embeddings e ON e.turn_id=m.turn_id AND e.role=m.role
-    AND e.model_key=$1 AND e.last_chunk
- WHERE t.status='completed' AND m.content<>''
-"""
 
 
 async def identity(state, tag):
@@ -59,7 +53,7 @@ class ChatIndex:
 
     async def start(self):
         if self.state.db.pool:
-            row = await self.state.db.pool.fetchrow("SELECT * FROM mac_ai.embedding_settings WHERE singleton")
+            row = await self.state.db.pool.fetchrow("services.embeddings.start.embedding_settings")
             self.active, self.enabled = row["active_tag"], row["enabled"]
             self.worker = asyncio.create_task(self.run())
             self.pending.set()
@@ -75,7 +69,7 @@ class ChatIndex:
             key = await identity(self.state, tag)
             dims = len((await embed(self.state, tag, ["연결 확인"]))[0])
         await self.state.db.require().execute(
-            "UPDATE mac_ai.embedding_settings SET active_tag=$1,enabled=$2,updated_at=now() WHERE singleton",
+            "services.embeddings.configure.embedding_settings",
             tag,
             enabled,
         )
@@ -86,11 +80,7 @@ class ChatIndex:
     async def status(self):
         counts = {}
         if self.state.db.pool:
-            counts = dict(
-                await self.state.db.pool.fetchrow(
-                    "SELECT count(*) AS total,count(e.turn_id) AS indexed" + SOURCE, self.key
-                )
-            )
+            counts = dict(await self.state.db.pool.fetchrow("services.embeddings.status.chat_messages", self.key))
         return {
             "active": self.active,
             "enabled": self.enabled,
@@ -116,9 +106,7 @@ class ChatIndex:
                 if tag != self.active or not self.enabled:
                     continue
                 if key != self.key:
-                    dims = await self.state.db.pool.fetchval(
-                        "SELECT cardinality(embedding) FROM mac_ai.chat_embeddings WHERE model_key=$1 LIMIT 1", key
-                    )
+                    dims = await self.state.db.pool.fetchval("services.embeddings.run.chat_embeddings", key)
                     if tag != self.active or not self.enabled:
                         continue
                     self.key, self.dimensions = key, dims
@@ -141,11 +129,7 @@ class ChatIndex:
 
     async def index_document(self, tag, key):
         row = await self.state.db.require().fetchrow(
-            """
-            SELECT d.id,d.revision,d.content FROM mac_ai.knowledge_documents d
-            WHERE NOT EXISTS (SELECT 1 FROM mac_ai.knowledge_embeddings e
-                WHERE e.model_key=$1 AND e.document_id=d.id AND e.revision=d.revision AND e.last_chunk)
-            ORDER BY d.updated_at DESC LIMIT 1""",
+            "services.embeddings.index_document.knowledge_documents",
             key,
         )
         if not row:
@@ -155,9 +139,7 @@ class ChatIndex:
     async def index_next(self, tag, key):
         pool = self.state.db.require()
         row = await pool.fetchrow(
-            "SELECT m.turn_id,m.role,m.content"
-            + SOURCE
-            + " AND e.turn_id IS NULL ORDER BY m.turn_id DESC,m.role DESC LIMIT 1",
+            "services.embeddings.index_next.chat_messages",
             key,
         )
         if not row:
@@ -189,22 +171,16 @@ class ChatIndex:
             if knowledge:
                 # Lock the revision until the batch commits. An edit invalidates its old vectors.
                 result = await pool.fetchval(
-                    """
-                    SELECT id FROM mac_ai.knowledge_documents WHERE id=$1 AND revision=$2""",
+                    "services.embeddings.index_text.knowledge_documents",
                     row["id"],
                     row["revision"],
                 )
                 if not result:
                     return True
             await pool.executemany(
-                """INSERT INTO mac_ai.knowledge_embeddings(model_key,document_id,revision,start_char,end_char,last_chunk,embedding)
-                   SELECT $1,d.id,d.revision,$4,$5,$6,$7 FROM
-                   (SELECT id,revision FROM mac_ai.knowledge_documents WHERE id=$2 AND revision=$3 FOR SHARE) d
-                   ON CONFLICT DO NOTHING"""
+                "services.embeddings.index_text.knowledge_embeddings"
                 if knowledge
-                else """INSERT INTO mac_ai.chat_embeddings(model_key,turn_id,role,start_char,end_char,last_chunk,embedding)
-                   SELECT $1,m.turn_id,m.role,$4,$5,$6,$7 FROM mac_ai.chat_messages m
-                   WHERE m.turn_id=$2 AND m.role=$3 ON CONFLICT DO NOTHING""",
+                else "services.embeddings.index_text.chat_embeddings",
                 [
                     (
                         key,
@@ -227,20 +203,11 @@ class ChatIndex:
             return ""
         tag, key = self.active, self.key
         args = [key, int(session), [int(i) for i in recent]]
-        scope = """ FROM mac_ai.chat_embeddings e JOIN mac_ai.chat_turns t ON t.id=e.turn_id
-            WHERE e.model_key=$1 AND t.session_id=$2 AND t.status='completed'
-              AND NOT (t.id=ANY($3::bigint[]))"""
+
         pool = self.state.db.require()
         try:
             async with asyncio.timeout(8):
-                knowledge_scope = """ FROM mac_ai.knowledge_embeddings e
-                    JOIN mac_ai.knowledge_documents d ON d.id=e.document_id AND d.revision=e.revision
-                    WHERE e.model_key=$1 AND d.enabled AND EXISTS (
-                      SELECT 1 FROM mac_ai.knowledge_embeddings done WHERE done.document_id=d.id
-                      AND done.model_key=$1 AND done.revision=d.revision AND done.last_chunk)"""
-                if not await pool.fetchval(
-                    "SELECT EXISTS(SELECT 1" + scope + ") OR EXISTS(SELECT 1" + knowledge_scope + ")", *args
-                ):
+                if not await pool.fetchval("services.embeddings.recall.chat_embeddings", *args):
                     return ""
                 activity.report("rag")
                 if await identity(self.state, tag) != key:
@@ -252,25 +219,12 @@ class ChatIndex:
                 )
                 (vector,) = await embed(self.state, tag, [query])
                 documents = await pool.fetch(
-                    """SELECT e.embedding_kind,d.id AS document_id,d.title,
-                    substring(d.content FROM e.start_char+1 FOR e.end_char-e.start_char) AS excerpt,
-                    (SELECT sum(x*y) FROM unnest(e.embedding,$2::real[]) AS u(x,y)) AS score"""
-                    + knowledge_scope
-                    + """ AND cardinality(e.embedding)=cardinality($2::real[])
-                    ORDER BY score DESC LIMIT 6""",
+                    "services.embeddings.recall.knowledge_embeddings",
                     key,
                     vector,
                 )
                 rows = await pool.fetch(
-                    """WITH ranked AS (
-                       SELECT e.turn_id,e.role,e.start_char,e.end_char,
-                         (SELECT sum(x*y) FROM unnest(e.embedding,$4::real[]) AS u(x,y)) AS score"""
-                    + scope
-                    + """ AND cardinality(e.embedding)=cardinality($4::real[])
-                       ORDER BY score DESC LIMIT 6)
-                       SELECT r.turn_id,r.role,substring(m.content FROM r.start_char+1 FOR r.end_char-r.start_char) AS excerpt
-                       FROM ranked r JOIN mac_ai.chat_messages m USING(turn_id,role)
-                       WHERE r.score>=0.35 ORDER BY r.score DESC""",
+                    "services.embeddings.recall.chat_embeddings2",
                     *args,
                     vector,
                 )

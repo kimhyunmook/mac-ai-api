@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore", hide_input_in_errors=True)
     ai_api_key: str
     ai_api_port: int = Field(default=8080, ge=1, le=65535)
-    database_url: str | None = None
+    service_url: str | None = None
+    service_token: str | None = None
     ollama_model: str = "qwen3.5:4b"
     ai_context_tokens: int = Field(default=65536, ge=2048, le=262144)
     ai_max_output_tokens: int = Field(default=8192, ge=256, le=65536)

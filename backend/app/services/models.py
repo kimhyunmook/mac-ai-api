@@ -18,9 +18,7 @@ class Models:
 
     async def load(self, db):
         if db.pool:
-            self.active = (
-                await db.pool.fetchval("SELECT active_tag FROM mac_ai.model_settings WHERE singleton") or self.active
-            )
+            self.active = await db.pool.fetchval("services.models.load.model_settings") or self.active
 
     async def provision(self, state, tag, action="provision"):
         try:
@@ -70,7 +68,7 @@ class Models:
                 if not result.get("done") or "error" in result:
                     raise ValueError("Warmup did not finish")
                 await state.db.require().execute(
-                    "INSERT INTO mac_ai.model_settings(active_tag) VALUES($1) ON CONFLICT(singleton) DO UPDATE SET active_tag=excluded.active_tag,updated_at=now()",
+                    "services.models.provision.model_settings",
                     tag,
                 )
                 self.active = tag
@@ -82,22 +80,12 @@ class Models:
             self.job.update(phase="failed", error="모델 설치 또는 로드에 실패했습니다. Ollama 상태를 확인해 주세요.")
 
 
-@router.get("/api/model-settings/active")
-async def active(request: Request):
-    return {"active": request.app.state.models.active}
-
-
 @router.get("/api/model-settings")
 async def settings(request: Request):
     state = request.app.state
     catalog = []
     if state.db.pool:
-        catalog = [
-            dict(r)
-            for r in await state.db.pool.fetch(
-                "SELECT tag,label,category,description,download_gb::float8,recommended_ram_gb,source_url FROM mac_ai.model_catalog ORDER BY sort_order,tag"
-            )
-        ]
+        catalog = [dict(r) for r in await state.db.pool.fetch("services.models.settings.model_catalog")]
     available = True
     try:
         installed = await state.ollama.installed()
@@ -138,14 +126,21 @@ async def select(request: Request):
             raise HTTPException(400, "임베딩 모델을 확인해 주세요.")
         needed = 0 if disable else CATALOG[tag][1]
     else:
-        needed = await pool.fetchval("SELECT recommended_ram_gb FROM mac_ai.model_catalog WHERE tag=$1", tag)
+        needed = await pool.fetchval("services.models.select.model_catalog", tag)
     if needed is None:
         raise HTTPException(404, "추천 목록에 있는 모델만 선택할 수 있습니다.")
     if needed > state.models.ram_gb:
         raise HTTPException(422, "이 맥의 메모리 권장 범위를 넘는 모델입니다.")
     if state.models.background and not state.models.background.done():
         raise HTTPException(409, "다른 모델을 준비하는 중입니다.")
-    state.models.job = {"kind": kind, "tag": tag, "action": action, "phase": "checking", "progress": None, "error": None}
+    state.models.job = {
+        "kind": kind,
+        "tag": tag,
+        "action": action,
+        "phase": "checking",
+        "progress": None,
+        "error": None,
+    }
     state.models.background = asyncio.create_task(state.models.provision(state, tag, action))
     return {"status": "accepted"}
 
@@ -187,12 +182,7 @@ async def runtimes(request: Request):
         return {"id": id, "name": name, "documentation": url, "port": port, "available": available, "models": models}
 
     recommendations = (
-        [
-            dict(r)
-            for r in await state.db.pool.fetch(
-                "SELECT runtime,model_id,label,format,source_url FROM mac_ai.runtime_model_catalog ORDER BY runtime,sort_order"
-            )
-        ]
+        [dict(r) for r in await state.db.pool.fetch("services.models.runtimes.runtime_model_catalog")]
         if state.db.pool
         else []
     )

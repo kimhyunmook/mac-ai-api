@@ -61,7 +61,7 @@ async function forward(request: Request, context: Context) {
     });
   } catch (error) {
     const timeout = error instanceof Error && error.name === "TimeoutError";
-    return Response.json({ error: timeout ? "학습 서버 응답 시간이 초과됐습니다." : "Python 학습 서버에 연결하지 못했습니다." },
+    return Response.json({ error: timeout ? "학습 서버 응답 시간이 초과됐습니다." : "학습 서비스에 연결하지 못했습니다." },
       { status: timeout ? 504 : 502 });
   }
 }

@@ -9,13 +9,13 @@ import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import asyncpg
 import psutil
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.security import require_auth
 from app.datasets.service import load_verified_splits
+from app.repositories.database import Conflict
 from app.training.compatibility import MIN_AVAILABLE, MIN_TOTAL, capabilities
 from app.training.environment import Preferences, environment, save
 from app.training.preflight import PreflightReport, offline_environment, preflight_command
@@ -53,16 +53,14 @@ class Training:
     async def recover(self):
         if not self.state.db.pool:
             return
-        for row in await self.state.db.pool.fetch(
-            "SELECT id,owner_pid,owner_started FROM mac_ai.training_jobs WHERE status IN ('queued','running','cancelling')"
-        ):
+        for row in await self.state.db.pool.fetch("training.service.recover.training_jobs"):
             try:
                 alive = abs(psutil.Process(row["owner_pid"]).create_time() - row["owner_started"]) < 0.1
             except (psutil.Error, TypeError):
                 alive = False
             if not alive:
                 await self.state.db.pool.execute(
-                    "UPDATE mac_ai.training_jobs SET status='interrupted',finished_at=now(),failure='Owner process stopped; automatic resume is disabled' WHERE id=$1",
+                    "training.service.recover.training_jobs2",
                     row["id"],
                 )
 
@@ -90,7 +88,7 @@ class Training:
         lease = state.gate.acquire()
         try:
             row = await pool.fetchrow(
-                "SELECT * FROM mac_ai.dataset_versions WHERE dataset_id=$1 AND version=$2",
+                "training.service.start.dataset_versions",
                 config.dataset_id,
                 config.dataset_version,
             )
@@ -134,7 +132,7 @@ class Training:
             write_private(jobdir / "spec.json", json.dumps(spec))
             try:
                 await pool.execute(
-                    "INSERT INTO mac_ai.training_jobs(id,dataset_id,dataset_version,model_id,status,config,owner_pid,owner_started) VALUES($1,$2,$3,$4,'queued',$5,$6,$7)",
+                    "training.service.start.training_jobs",
                     identifier,
                     config.dataset_id,
                     config.dataset_version,
@@ -143,7 +141,7 @@ class Training:
                     os.getpid(),
                     psutil.Process().create_time(),
                 )
-            except asyncpg.UniqueViolationError as error:
+            except Conflict as error:
                 raise HTTPException(409, "Another training job owns the worker") from error
             self.job = identifier
             self.cancelling = False
@@ -177,9 +175,7 @@ class Training:
                 start_new_session=True,
                 limit=65536,
             )
-            await pool.execute(
-                "UPDATE mac_ai.training_jobs SET status='running',started_at=now() WHERE id=$1", identifier
-            )
+            await pool.execute("training.service.run.training_jobs", identifier)
             if self.cancelling:
                 self.process.send_signal(signal.SIGTERM)
             with (folder / "worker.log").open("xb") as log:
@@ -194,9 +190,7 @@ class Training:
                     match = re.search(r"Iter\s+(\d+):.*?(?:Train|Val) loss\s+([0-9.eE+-]+)", text)
                     if match:
                         metrics = {"iteration": int(match[1]), "loss": float(match[2]), "source": "mlx-lm stdout"}
-                        await pool.execute(
-                            "UPDATE mac_ai.training_jobs SET metrics=$2 WHERE id=$1", identifier, metrics
-                        )
+                        await pool.execute("training.service.run.training_jobs2", identifier, metrics)
             code = await self.process.wait()
             status = (
                 "interrupted"
@@ -214,7 +208,7 @@ class Training:
                     failure = "MLX exited without an adapter artifact"
                 else:
                     await pool.execute(
-                        "INSERT INTO mac_ai.trained_model_versions(id,job_id,base_model,artifact_path,metadata) VALUES($1,$2,$3,$4,$5)",
+                        "training.service.run.trained_model_versions",
                         str(uuid.uuid4()),
                         identifier,
                         "Qwen/Qwen3.5-4B",
@@ -240,7 +234,7 @@ class Training:
                     await self.process.wait()
             try:
                 await pool.execute(
-                    "UPDATE mac_ai.training_jobs SET status=$2,failure=$3,finished_at=now() WHERE id=$1",
+                    "training.service.run.training_jobs3",
                     identifier,
                     status,
                     failure,
@@ -250,7 +244,7 @@ class Training:
                 lease.release()
 
     async def cancel(self, identifier):
-        row = await self.state.db.require().fetchrow("SELECT * FROM mac_ai.training_jobs WHERE id=$1", identifier)
+        row = await self.state.db.require().fetchrow("training.service.cancel.training_jobs", identifier)
         if not row:
             raise HTTPException(404, "Training job not found")
         if row["status"] in TERMINAL:
@@ -258,7 +252,7 @@ class Training:
         if identifier != self.job:
             raise HTTPException(409, "Job belongs to another live server; cancel in that server")
         self.cancelling = True
-        await self.state.db.pool.execute("UPDATE mac_ai.training_jobs SET status='cancelling' WHERE id=$1", identifier)
+        await self.state.db.pool.execute("training.service.cancel.training_jobs2", identifier)
         if self.process and self.process.returncode is None:
             self.process.terminate()
         return {"id": identifier, "status": "cancelling"}
@@ -300,28 +294,13 @@ async def support(request: Request):
     return {**await capabilities(settings), "setup": setup}
 
 
-@router.get("/api/training/jobs")
-async def jobs(request: Request):
-    return {
-        "jobs": [
-            public(row)
-            for row in await request.app.state.db.require().fetch(
-                "SELECT * FROM mac_ai.training_jobs ORDER BY created_at DESC LIMIT 100"
-            )
-        ]
-    }
-
-
 @router.post("/api/training/jobs", status_code=202)
 async def start(config: JobRequest, request: Request):
     return await request.app.state.training.start(config)
 
 
-@router.get("/api/training/jobs/{identifier}")
 async def job(identifier: str, request: Request):
-    return public(
-        await request.app.state.db.require().fetchrow("SELECT * FROM mac_ai.training_jobs WHERE id=$1", identifier)
-    )
+    return public(await request.app.state.db.require().fetchrow("training.service.job.training_jobs", identifier))
 
 
 @router.post("/api/training/jobs/{identifier}/cancel")
@@ -336,18 +315,6 @@ async def logs(identifier: str, request: Request):
         raise HTTPException(400, "Invalid job identifier")
     path = request.app.state.settings.ai_data_dir / "jobs" / identifier / "worker.log"
     return {"text": path.read_bytes()[-65536:].decode(errors="replace") if path.is_file() else ""}
-
-
-@router.get("/api/trained-models")
-async def trained(request: Request):
-    return {
-        "models": [
-            dict(row)
-            for row in await request.app.state.db.require().fetch(
-                "SELECT * FROM mac_ai.trained_model_versions ORDER BY created_at DESC LIMIT 100"
-            )
-        ]
-    }
 
 
 @router.post("/api/training/jobs/{identifier}/resume")
@@ -406,9 +373,7 @@ async def check_dataset(identifier: str, version: int, config: PreflightRequest,
     model = settings.ai_training_model_dir
     if not interpreter or not interpreter.is_file() or not model or not model.is_dir():
         raise HTTPException(409, "Configure a local MLX Python environment and checkpoint tokenizer first")
-    record = await state.db.require().fetchrow(
-        "SELECT * FROM mac_ai.dataset_versions WHERE dataset_id=$1 AND version=$2", identifier, version
-    )
+    record = await state.db.require().fetchrow("training.service.check_dataset.dataset_versions", identifier, version)
     if not record:
         raise HTTPException(404, "Dataset version not found")
     splits = await asyncio.to_thread(load_verified_splits, state.settings, identifier, record)
