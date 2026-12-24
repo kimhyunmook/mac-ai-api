@@ -1,0 +1,5 @@
+{
+  "servers": "SELECT * FROM mac_ai.mcp_servers ORDER BY id",
+  "tools": "SELECT t.*, ARRAY(SELECT st.skill_name FROM mac_ai.skill_tools st\n                WHERE st.tool_name=t.name ORDER BY st.skill_name) AS skills\n                FROM mac_ai.tools t WHERE t.mcp_server_id IS NOT NULL ORDER BY t.mcp_server_id,t.mcp_name",
+  "events": "SELECT * FROM mac_ai.mcp_tool_events ORDER BY id DESC LIMIT 24"
+}

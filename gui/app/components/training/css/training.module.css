@@ -140,7 +140,6 @@
 .cards button:is(:hover, :focus-visible) { border-color: var(--text); box-shadow: 0 5px 20px #0000000a; }
 .cards svg { width: 50px; height: 50px; padding: 11px; border-radius: 14px; background: var(--work); fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .cards strong { margin: 24px 0 10px; font-size: 1.3rem; display: flex; align-items: center; gap: 10px; }
-.cards small { font-size: .73rem; border-radius: 6px; padding: 4px 7px; background: var(--work); color: var(--quiet); }
 .cards button > span { color: var(--quiet); font-size: .93rem; line-height: 1.65; margin-bottom: 32px; }
 .cards b { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: auto; font-size: .87rem; }
 .cards b span { font-size: 1.3rem; }
@@ -156,9 +155,6 @@
 .summary div { padding: 14px; background: var(--work); }
 .summary dt { font-size: .8rem; color: var(--quiet); }
 .summary dd { margin: 6px 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.rag { padding: 32px 20px; border-radius: 12px; margin-top: 24px; background: var(--surface); border: 1px solid var(--stroke); }
-.rag h1 { font-size: 1.2rem; margin: 0; }
-.rag p { margin-block: 14px 20px; font-size: .9rem; color: var(--quiet); line-height: 1.6; }
 @media (max-width: 520px) {
   .inputs, .metrics { grid-template-columns: minmax(0, 1fr); }
   .header { flex-wrap: wrap; gap: 8px; }

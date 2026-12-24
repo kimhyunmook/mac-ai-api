@@ -60,8 +60,8 @@ Ollama 문서는 요청마다 `messages`를 대화 이력으로 넘기도록 정
 
 ## 관련 파일
 
-- [세션 마이그레이션](../migrations/0002_chat_sessions.sql)
-- [요약 체크포인트 마이그레이션](../migrations/0005_session_context.sql)
+- [세션 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L37)
+- [요약 체크포인트 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L138)
 - [Python 세션 API와 트랜잭션](../backend/app/api/sessions.py)
 - [Next.js 채팅 테스트 요청](../gui/app/api/chat/route.ts)
 - [세션 컨텍스트 예산·요약기](../gui/app/api/chat/context.ts)
@@ -100,4 +100,4 @@ ORDER BY turn_id, role DESC;
 
 GUI는 폴더 변경·연결 해제 시 새 대화로 전환하고 첨부·로컬 이력을 비웁니다. 전체 목록에서 다른 프로젝트 기록을 열 수 있지만, 이어서 보내려면 동일한 프로젝트를 선택한 뒤 대화를 다시 열어야 합니다. 과거 대화를 여는 동작만으로 PC 폴더 접근 권한을 부여하지 않습니다. 앱 화면 재로딩 시 네이티브 `get_workspace`로 기존 선택 폴더를 복원합니다. `dir`은 기록 분류 값이며 파일 접근은 기존 네이티브 티켓·workspace 검증을 따릅니다.
 
-스키마 변경: [0006_session_directory.sql](../migrations/0006_session_directory.sql). API 시작 시 Python migration runner가 기존 SQLx 이력을 확인해 적용하며 DB 초기화는 필요하지 않습니다.
+세션 디렉터리 변경은 [Prisma 기준 SQL](../server/prisma/migrations/0_legacy/migration.sql#L144)에 포함됩니다. [DB 전환 절차](nest-migration.md)에 따라 적용합니다.

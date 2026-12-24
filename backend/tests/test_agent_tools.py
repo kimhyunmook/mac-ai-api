@@ -272,3 +272,55 @@ async def test_tool_incompatible_model_cannot_execute_project_plan(project):
             AgentRequest(messages=[{"role": "user", "content": "Explain how the documentation works"}]), "local", scope
         )
     assert error.value.status_code == 400
+
+
+@pytest.mark.parametrize("budget", [4, 6])
+async def test_collect_all_pages_before_replanning(project, budget):
+    import json
+
+    from app.runtime import activity
+
+    root, scope = project
+    (root / "notes").mkdir()
+    (root / "notes/a.md").write_text("first\n" * 120 + "last")
+    (root / "notes/b.md").write_text("second")
+    frames = []
+
+    class Provider:
+        async def supports_tools(self, model):
+            return True
+
+        async def complete(self, model, messages, *, context, output_tokens, tools=None, schema=None):
+            title = schema["title"]
+            paths = ["notes/a.md", "notes/b.md"]
+            if title == "Task":
+                data = dict(kind="inspect_files", objective="Review notes")
+            elif title == "CollectionStep":
+                choices = schema["properties"]["paths"]["items"]["enum"]
+                data = dict(objective="Collect notes", action="read", paths=choices + choices, query="")
+            elif title == "NextAction":
+                evidence = json.loads(messages[-1]["content"])["evidence"]
+                assert [e["result"]["content"] for e in evidence[2:]] == ["first\n" * 120, "last", "second"]
+                data = dict(objective="Compare both notes")
+            else:
+                assert title == "FinishArgs"
+                assert json.loads(messages[-1]["content"])["plan"] == "Compare both notes"
+                data = dict(outcome="found", files=paths, answer="Both notes inspected")
+            return {"content": json.dumps(data)}
+
+    token = activity.sink.set(frames.append)
+    try:
+        runtime = AgentRuntime(Settings(ai_api_key=KEY, ai_tool_calls=budget), Provider(), Skills(None))
+        result = await runtime.run(AgentRequest(messages=[{"role": "user", "content": "Review notes"}]), "local", scope)
+    finally:
+        activity.sink.reset(token)
+    plans = [e for e in frames if e["stage"] == "plan"]
+    assert plans[2]["paths"] == ["notes/a.md", "notes/b.md"]
+    assert frames.index(plans[2]) < next(i for i, e in enumerate(frames) if e.get("name") == "read_file")
+    if budget == 4:
+        assert result["stop_reason"] == "tool_limit"
+        assert all(e["kind"] != "replan" for e in plans)
+    else:
+        assert plans[-1]["kind"] == "replan"
+        assert result["discovery"]["status"] == "completed"
+        assert result["references_read"] == plans[2]["paths"]

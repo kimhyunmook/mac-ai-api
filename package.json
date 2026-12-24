@@ -1,0 +1,8 @@
+{
+  "name": "mac-ai-api",
+  "private": true,
+  "scripts": {
+    "dev": "gui/node_modules/node/bin/node scripts/dev.mjs",
+    "desktop:dev": "npm --prefix gui run desktop:dev"
+  }
+}

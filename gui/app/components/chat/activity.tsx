@@ -28,7 +28,8 @@ function phase(event?: Activity) {
     case "record": return "대화 요청 저장 중";
     case "dispatch": return "에이전트 연결 중";
     case "planning": return "작업 목표와 필요한 도구 확인 중";
-    case "plan": return "사용 가능한 도구 확인 중";
+    case "plan": return event.kind === "collect" ? "자료 수집 준비 중"
+      : event.kind === "replan" ? "수집한 자료로 다음 작업 준비 중" : "사용 가능한 도구 확인 중";
     case "skill": return `스킬 불러오는 중 · ${event.name}`;
     case "tool": return [label(event) + " 중", event.name, event.path, event.query].filter(Boolean).join(" · ");
     case "result": return "결과 정리 중";
@@ -74,6 +75,7 @@ export function ActivityLog({ items, live = false, latest = false, current, stat
   const plan = items.find(item => item.stage === "plan");
   const objective = plan?.objective?.replace(/^(create_directory|create_file|append_file): /, (_, key) => tools[key] + " · ");
   const results = items.filter(item => item.stage === "result");
+  const timeline = items.filter(item => item.stage === "result" || (item.stage === "plan" && item !== plan));
   const [expanded, setExpanded] = useState(live || (latest && results.length > 0));
   if (!live && !plan && !results.length && !retrieval) return null;
   const showIntro = live || (latest && results.length > 0);
@@ -96,7 +98,14 @@ export function ActivityLog({ items, live = false, latest = false, current, stat
       </summary>
       {!showIntro && objective && <div className={styles.plan}><strong>계획</strong>{objective}</div>}
       {expanded && !!results.length && <ol>
-        {results.map((item, index) => <li key={index} className={item.failed ? styles.failed : undefined}>
+        {timeline.map((item, index) => item.stage === "plan" ? <li key={index}>
+          <span className={styles.icon} aria-hidden="true">→</span>
+          <div className={styles.action}>
+            <strong>{item.kind === "replan" ? "수집 후 계획" : "수집 계획"}</strong>
+            <span>{item.objective}</span>
+            {item.paths?.map(path => <code key={path}>{path}</code>)}
+          </div>
+        </li> : <li key={index} className={item.failed ? styles.failed : undefined}>
           <span className={styles.icon} aria-hidden="true">{item.failed ? "!" : "✓"}</span>
           <div className={styles.action}>
             <span>{label(item)}</span>

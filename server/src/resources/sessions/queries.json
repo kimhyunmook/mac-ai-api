@@ -1,0 +1,5 @@
+{
+  "checkpoint": "UPDATE mac_ai.chat_sessions SET context_summary=$2,summary_through_turn_id=$3,\n        context_updated_at=now(),updated_at=GREATEST(updated_at,now()) WHERE id=$1 AND EXISTS\n        (SELECT 1 FROM mac_ai.chat_turns WHERE session_id=$1 AND id=$3 AND status='completed')\n        AND (summary_through_turn_id IS NULL OR summary_through_turn_id<$3)",
+  "session": "SELECT * FROM mac_ai.chat_sessions WHERE id=$1",
+  "history": "WITH selected AS (\n                    SELECT id,status FROM mac_ai.chat_turns\n                    WHERE session_id=$1 AND status IN ('completed','failed') AND id > $2\n                    UNION ALL\n                    (SELECT id,status FROM mac_ai.chat_turns\n                     WHERE session_id=$1 AND status='completed' AND id <= $2 ORDER BY id DESC LIMIT 4)\n                )\n                SELECT t.id,t.status,u.content AS prompt,a.content AS reply FROM selected t\n                JOIN mac_ai.chat_messages u ON u.turn_id=t.id AND u.role='user'\n                JOIN mac_ai.chat_messages a ON a.turn_id=t.id AND a.role='assistant'\n                ORDER BY t.id"
+}

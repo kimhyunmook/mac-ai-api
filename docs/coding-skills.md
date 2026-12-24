@@ -4,18 +4,7 @@ GUI에서 `rust-code-review`를 선택하면 맥북 Ollama가 해당 스킬의 �
 
 ## PostgreSQL 연결
 
-프로젝트 전용 데이터베이스를 생성하고 그 소유자에 해당하는 접속 문자열을 Python 서버의 `DATABASE_URL`로 설정합니다. 로컬 PostgreSQL의 실제 사용자, 포트, 데이터베이스 이름에 맞춰 바꾸세요. 이 값은 Next.js에 필요하지 않습니다.
-
-```sh
-createdb mac_ai
-cd ~/Desktop/back/mac-ai-api
-source ./.env
-export DATABASE_URL='postgresql://YOUR_PG_USER@127.0.0.1:5432/mac_ai'
-cd backend
-.venv/bin/python -m app.main
-```
-
-Python 서버는 연결 시 기존 SQLx 이력과 SHA384 체크섬에 호환되는 마이그레이션을 실행하고 기본 스킬과 도구를 등록합니다. 기존 스킬 행에 대한 수정은 재시작 시 보존됩니다. `DATABASE_URL`을 설정하지 않으면 일반 채팅을 사용할 수 있으며 GUI의 스킬 목록은 비어 있습니다.
+NestJS의 `DATABASE_URL`을 설정하고 [Prisma 마이그레이션 절차](nest-migration.md)를 따르세요. NestJS는 시작 시 누락된 기본 스킬과 도구를 등록하며 기존 행의 수정 내용을 유지합니다.
 
 ## 파일과 데이터 구조
 
@@ -23,8 +12,8 @@ Python 서버는 연결 시 기존 SQLx 이력과 SHA384 체크섬에 호환되�
 | --- | --- |
 | 기본 Rust 리뷰 스킬 | [SKILL.md](../skills/rust-code-review/SKILL.md) |
 | 필요할 때 읽는 리뷰 체크리스트 | [references/checklist.md](../skills/rust-code-review/references/checklist.md) |
-| DB 테이블과 관계 | [SQL 마이그레이션](../migrations/0001_agent_registry.sql) |
-| 연결, 기본 데이터 등록, 조회 | [registry.rs](../backend/app/repositories/database.py) |
+| DB 테이블과 관계 | [SQL 마이그레이션](../server/prisma/migrations/0_legacy/migration.sql#L4) |
+| 연결, 기본 데이터 등록, 조회 | [database.service.ts](../server/src/core/database/database.service.ts) |
 | 스킬 선택과 Ollama 도구 호출 루프 | [agent.rs](../backend/app/api/agent.py) |
 
 - `mac_ai.skills`에는 스킬 이름, 설명, 본문, 활성화 상태를 저장합니다.
@@ -43,7 +32,7 @@ Python 서버는 연결 시 기존 SQLx 이력과 SHA384 체크섬에 호환되�
 
 ## DB 접근 방식
 
-기존 Rust 서버는 SQLx를 사용했습니다. Python 전환 후에는 `asyncpg`의 파라미터 쿼리·트랜잭션·연결 풀을 사용하고 SQL 파일과 기존 migration 이력을 보존합니다. ORM을 도입하기 위한 스키마 재생성은 하지 않습니다.
+NestJS가 Prisma와 매개변수화한 SQL로 DB에 접근합니다. 기존 SQLx 이력과 SHA-384 체크섬은 유지합니다.
 
 ## GitHub에서 가져온 스킬
 

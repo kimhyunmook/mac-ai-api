@@ -2,6 +2,10 @@
 
 NestJS가 인증, 서비스 API, Prisma 및 PostgreSQL을 관리한다. Python 3.12와 FastAPI는 독립 AI 엔진이며 데이터가 필요할 때 인증된 내부 작업을 호출한다. [전환과 롤백](docs/nest-migration.md)을 참고한다.
 
+NestJS 코드는 [AppModule](server/src/app.module.ts) 아래 기능별 모듈로 나눈다. HTTP 요청과 DTO 검증은 Controller, 업무 규칙과 기능 간 조합은 Service, Prisma와 SQL 및 트랜잭션은 Repository에 둔다. 다른 모듈의 기능은 내보낸 Service를 통해 사용한다.
+
+대시보드의 테이블·레코드 조회와 편집은 [DatabaseExplorerModule](server/src/resources/database-explorer/database-explorer.module.ts)이 담당한다. 서버의 `admin` 모듈 이름은 향후 관리자 계정 기능에 사용한다.
+
 ## 작업별 진입점
 
 | 작업 | 필요한 파일 |
@@ -12,7 +16,7 @@ NestJS가 인증, 서비스 API, Prisma 및 PostgreSQL을 관리한다. Python 3
 | OpenAI·Anthropic·Ollama 요청과 스트리밍 | [compat.py](backend/app/api/compat.py), [OpenAI 사용법](docs/openai.md), [Anthropic 사용법](docs/anthropic.md) |
 | 자율 파일 탐색·도구 루프 | [에이전트 라우터](backend/app/api/agent.py), [런타임](backend/app/runtime/agent.py), [도구 루프](backend/app/runtime/loop.py), [작업 분류·완료 근거](backend/app/services/agent_task.py), [변경 완료 검토](backend/app/services/agent_review.py), [탐색·모델 평가](docs/autonomous-agent.md) |
 | 파일 읽기·검색·수정·복원·권한 | [workspace.py](backend/app/services/workspace.py), [도구 스키마](backend/app/services/tools.py), [명시적 읽기](backend/app/services/file_requests.py), [도구 문서](docs/local-tools.md) |
-| 세션·프로젝트별 메시지·요약 | [세션 API](server/src/sessions.ts), [컨텍스트 구성](backend/app/services/context.py), [DB](server/src/data.ts), [문서](docs/sessions.md) |
+| 세션·프로젝트별 메시지·요약 | [세션 API](server/src/resources/sessions/sessions.controller.ts), [컨텍스트 구성](backend/app/services/context.py), [DB](server/src/core/database/database.service.ts), [문서](docs/sessions.md) |
 | 스킬과 참조 자료 | [스킬 조회](backend/app/repositories/skills.py), [도구 실행](backend/app/runtime/tools.py), [스킬 문서](docs/coding-skills.md) |
 | 모델 설치·활성 전환·다른 런타임 목록 | [models.py](backend/app/services/models.py), [모델 문서](docs/models.md) |
 | 데이터셋·학습 작업 | [데이터셋 API](backend/app/datasets/service.py), [학습 매니저](backend/app/training/service.py), [worker](backend/app/training/worker.py), [MLX 데이터 사전 검사](backend/app/training/preflight.py), [호환성](backend/app/training/compatibility.py), [제약](docs/training.md) |
@@ -46,7 +50,7 @@ Python AI Engine ───────────→ NestJS 내부 데이터 AP
 
 ## 세션과 컨텍스트
 
-기존 `mac_ai` 스키마와 SQLx `_sqlx_migrations` 이력·SHA384 체크섬을 유지합니다. NestJS의 Prisma 트랜잭션과 매개변수화한 SQL을 사용합니다. `dir`는 세션에 고정되고 메시지는 세션의 프로젝트를 따릅니다. 미지정은 `null`, 목록에서 `dir` 필터를 생략하면 전체 대화를 표시합니다.
+DB 마이그레이션은 [Prisma 디렉터리](server/prisma/migrations)에서만 관리합니다. 적용된 SQL은 수정하지 않고 새 변경은 별도 마이그레이션으로 추가합니다. 기존 `mac_ai` 스키마와 SQLx `_sqlx_migrations` 이력·SHA384 체크섬을 유지합니다. NestJS의 Prisma 트랜잭션과 매개변수화한 SQL을 사용합니다. `dir`는 세션에 고정되고 메시지는 세션의 프로젝트를 따릅니다. 미지정은 `null`, 목록에서 `dir` 필터를 생략하면 전체 대화를 표시합니다.
 
 NestJS가 Python으로 중계하는 `/api/sessions/{id}/compose`가 답변이 저장된 최근 최대 8턴을 컨텍스트 예산 안에서 선택합니다. 실패한 작업은 미완료로 표시하고 요약에서 제외합니다. 오래된 완료 턴은 입력 예산에 맞춰 순차 요약하고 체크포인트를 저장합니다. 요약은 신뢰하지 않는 과거 데이터로 전달합니다. API 기록에는 실제 메시지·요약·컨텍스트 할당·원문 응답을 저장하며 인증 키와 티켓은 제외합니다.
 

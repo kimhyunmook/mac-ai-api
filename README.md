@@ -20,10 +20,29 @@ npm run build --prefix ../server
 
 Ollama 앱과 PostgreSQL Docker 컨테이너를 먼저 실행하세요. 현재 사용 중인 컨테이너 이름은 `distracted_murdock`입니다. `docker ps -a`로 실제 이름을 확인할 수 있습니다. 이미 실행 중인 Ollama에 `ollama serve`를 중복 실행하지 마세요. 첫 설치 또는 업그레이드 전 [Prisma 전환 및 백업 절차](docs/nest-migration.md)를 따르세요. 앱은 마이그레이션을 자동 실행하지 않습니다.
 
-## Tauri 앱 실행
+## 루트에서 전체 서버 실행
+
+최초 준비와 DB 마이그레이션을 마친 뒤 프로젝트 루트에서 실행합니다.
 
 ```sh
-cd ~/Desktop/back/mac-ai-api/gui
+cd ~/Desktop/back/mac-ai-api
+npm run dev
+```
+
+`gui` 폴더에서도 `npm run dev`는 동일한 전체 서버를 실행합니다. 실행한 터미널을 열어 두세요.
+
+루트 `.env`를 읽고 NestJS를 빌드합니다. NestJS가 Python AI Engine을 실행하고 활성 모델 조회에 응답하면 Next.js를 시작합니다. [웹 GUI](http://127.0.0.1:3000)를 열면 됩니다. NestJS의 기본 주소는 `http://127.0.0.1:8080`이며 Python 포트는 자동으로 할당됩니다.
+
+- 웹 포트는 `PORT=3100 npm run dev`처럼 지정하고 API 포트는 루트 `.env`의 `AI_API_PORT`로 설정합니다.
+- `Ctrl+C`로 이 명령이 시작한 서버를 함께 종료합니다. 이미 포트가 사용 중이면 기존 프로세스를 유지하고 실행을 중단합니다.
+- PostgreSQL과 Ollama는 별도로 실행합니다. 이 명령은 DB 마이그레이션을 적용하지 않습니다.
+
+## Tauri 앱 실행
+
+폴더 접근이 필요한 경우 웹 실행을 종료한 뒤 루트에서 아래 명령을 사용합니다.
+
+```sh
+cd ~/Desktop/back/mac-ai-api
 npm run desktop:dev
 ```
 
@@ -43,7 +62,7 @@ gui/node_modules/node/bin/node server/dist/server.cjs
 
 다른 터미널에서 `curl --fail http://127.0.0.1:8080/health`로 프로세스를 확인합니다. 인증된 `GET /ready`는 PostgreSQL과 Ollama 연결을 확인합니다. API 키는 `Authorization: Bearer ...` 헤더로 보냅니다. 종료는 `Ctrl+C`입니다.
 
-## 일반 Next.js 실행
+## Next.js만 별도 실행
 
 위 NestJS API를 먼저 실행한 뒤 다른 터미널에서 실행합니다.
 
@@ -54,7 +73,7 @@ source ./.env
 set +a
 unset DATABASE_URL HUGGINGFACE_API_KEY DESKTOP_WORKSPACE_TOKEN MCP_EXTERNAL_SERVERS
 cd gui
-npm run dev
+npm run dev:gui
 ```
 
 [http://127.0.0.1:3000](http://127.0.0.1:3000)을 엽니다. 일반 웹 실행에는 PC 파일 접근 권한이 없으며 Tauri 앱에서 폴더를 선택해야 파일 도구가 활성화됩니다. 프로덕션 웹 실행은 같은 환경에서 `npm run build` 후 `npm run start`입니다.

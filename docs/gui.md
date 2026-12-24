@@ -1,12 +1,9 @@
 # Next.js 채팅 화면
 
-NestJS 서버가 실행 중인 상태에서 다른 터미널을 열고 실행하세요.
+[설치와 DB 설정](../README.md)을 마친 뒤 실행하세요. `npm run dev`는 루트와 GUI 폴더에서 모두 NestJS, Python 엔진, Next.js를 함께 시작합니다. 실행한 터미널을 열어 두세요. NestJS가 이미 실행 중이면 README의 `npm run dev:gui` 절차를 사용하세요.
 
 ```sh
-cd ~/Desktop/back/mac-ai-api
-source ./.env
-cd gui
-npm ci
+cd ~/Desktop/back/mac-ai-api/gui
 npm run dev
 ```
 

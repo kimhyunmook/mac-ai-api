@@ -1,0 +1,4 @@
+{
+  "documents": "SELECT d.id::text,d.title,d.filename,d.enabled,d.revision,d.updated_at,\n               count(e.start_char) AS chunks,coalesce(bool_or(e.last_chunk),false) AS indexed\n        FROM mac_ai.knowledge_documents d\n        LEFT JOIN mac_ai.knowledge_embeddings e ON e.document_id=d.id AND e.revision=d.revision AND e.model_key=$1\n        GROUP BY d.id ORDER BY d.updated_at DESC,d.id DESC",
+  "document": "SELECT id::text,title,content,filename,enabled,revision FROM mac_ai.knowledge_documents WHERE id=$1"
+}

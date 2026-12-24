@@ -4,6 +4,7 @@ import json
 from fastapi import HTTPException
 
 from app.runtime import activity
+from app.runtime.collection import collect, replay
 from app.runtime.run_state import execution
 from app.services.agent_review import review_changes
 from app.services.tools import MUTATIONS, READ_ONLY
@@ -16,28 +17,11 @@ async def run_loop(run, executor, provider, settings, messages, tools, context, 
     call_count = 0
     if task and task.kind != "chat":
         listing = await executor.workspace_call("list_directory", {"path": ""}, "bootstrap")
-        call_count += 1
-        messages.extend(
-            [
-                {
-                    "role": "assistant",
-                    "content": "",
-                    "tool_calls": [
-                        {
-                            "function": {
-                                "name": "list_directory",
-                                "arguments": {"path": ""},
-                            }
-                        }
-                    ],
-                },
-                {
-                    "role": "tool",
-                    "tool_name": "list_directory",
-                    "content": json.dumps(listing, ensure_ascii=False),
-                },
-            ]
-        )
+        replay(messages, "list_directory", {"path": ""}, listing)
+        result = await collect(run, executor, provider, settings, messages, context, listing)
+        if result is not None:
+            return result
+        call_count = len(events)
     offered_names = {t["function"]["name"] for t in tools}
     recovery = {}
     failed_calls = set()

@@ -1,0 +1,3 @@
+{
+  "datasets": "SELECT d.id,d.name,d.created_at,v.version,v.source FROM mac_ai.datasets d\n        LEFT JOIN LATERAL (SELECT version,source FROM mac_ai.dataset_versions\n        WHERE dataset_id=d.id ORDER BY version DESC LIMIT 1) v ON true ORDER BY d.created_at DESC"
+}

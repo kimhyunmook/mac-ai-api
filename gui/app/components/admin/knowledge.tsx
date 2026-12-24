@@ -17,7 +17,18 @@ const api = "/api/admin/knowledge";
 const limit = 256 * 1024;
 const empty: Draft = { id: "", revision: 0, title: "", filename: null, content: "", enabled: true };
 
-export function Knowledge() {
+export function Knowledge({ fromTraining = false }: { fromTraining?: boolean }) {
+  return <main className={dashboard.detailPage}>
+    <div className={dashboard.detailContent}>
+      {fromTraining
+        ? <Link href="/training">← 학습 방식 선택</Link>
+        : <Link href="/admin">← 대시보드</Link>}
+      <KnowledgeManager />
+    </div>
+  </main>;
+}
+
+function KnowledgeManager() {
   const client = useQueryClient();
   const [edit, setEdit] = useState<Draft | null>(null);
   const [remove, setRemove] = useState<DocumentRow | null>(null);
@@ -38,7 +49,6 @@ export function Knowledge() {
     onSuccess: () => { setRemove(null); refresh("지식 문서와 해당 임베딩을 삭제했습니다."); },
   });
   return <>
-    <Link href="/admin">← 대시보드</Link>
     <header className={dashboard.overviewHeader}>
       <div><p className={dashboard.eyebrow}>RAG / KNOWLEDGE</p><h1>지식 임베딩</h1></div>
       <button className={db.primary} disabled={!data || read.isPending} onClick={() => setEdit(empty)}>＋ 지식 추가</button>

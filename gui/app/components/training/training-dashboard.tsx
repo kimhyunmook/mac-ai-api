@@ -1,6 +1,7 @@
 "use client";
 
 import { changeQuery, useQueryInput, type QueryChange } from "../../hooks/use-query-state";
+import { Knowledge } from "../admin/knowledge";
 import { Select } from "../select";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
@@ -343,7 +344,9 @@ export function TrainingDashboard() {
     window.scrollTo(0, 0);
   }
 
-  if (!datasetMode && !ragMode) return <main className={styles.main}>
+  if (ragMode) return <Knowledge fromTraining />;
+
+  if (!datasetMode) return <main className={styles.main}>
     <section className={styles.chooser} aria-labelledby="training-title">
       <h1 id="training-title">모델 학습</h1>
       <p>사용할 방식을 선택하세요.</p>
@@ -362,9 +365,9 @@ export function TrainingDashboard() {
             <path d="M11 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9l4 4v2M7 8h6M7 12h3" />
             <circle cx="16" cy="15" r="4" /><path d="m19 18 3 3" />
           </svg>
-          <strong>RAG <small>준비 중</small></strong>
-          <span>등록한 문서에서 질문과 관련된 내용을 찾아 답변에 활용합니다.</span>
-          <b>기능 안내 보기 <span aria-hidden="true">→</span></b>
+          <strong>지식 임베딩 · RAG</strong>
+          <span>파일을 올리거나 직접 작성한 지식에서 질문과 관련된 내용을 찾아 답변에 활용합니다.</span>
+          <b>지식 등록 및 관리 <span aria-hidden="true">→</span></b>
         </button>
       </div>
     </section>
@@ -372,22 +375,17 @@ export function TrainingDashboard() {
 
   return <main className={styles.main}>
     <button type="button" className={styles.back} onClick={() => navigate()}>← 학습 방식 선택</button>
-    {ragMode ? <section className={styles.rag}>
-      <h1>문서 검색 기반 답변 · RAG</h1>
-      <p>문서 등록과 검색 기능을 준비하고 있습니다.</p>
-    </section> : <>
-      <header className={styles.header}>
-        <h1>데이터셋 학습</h1>
-        <div className={styles.actions}>
-          {running && <button type="button" className={styles.button} onClick={() => {
-            move("results", { job: running.id });
-          }}>진행 중인 작업 보기</button>}
-          <button type="button" className={styles.button} onClick={refresh}
-            disabled={[capabilities, datasets, jobs, adapters].some(query => query.isFetching)}>새로고침</button>
-        </div>
-      </header>
-      <StepFlow label="데이터셋 학습 단계" steps={steps} current={stage} onChange={move} busy={start.isPending || checking} />
-    </>}
+    <header className={styles.header}>
+      <h1>데이터셋 학습</h1>
+      <div className={styles.actions}>
+        {running && <button type="button" className={styles.button} onClick={() => {
+          move("results", { job: running.id });
+        }}>진행 중인 작업 보기</button>}
+        <button type="button" className={styles.button} onClick={refresh}
+          disabled={[capabilities, datasets, jobs, adapters].some(query => query.isFetching)}>새로고침</button>
+      </div>
+    </header>
+    <StepFlow label="데이터셋 학습 단계" steps={steps} current={stage} onChange={move} busy={start.isPending || checking} />
   </main>;
 }
 

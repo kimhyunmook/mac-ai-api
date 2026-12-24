@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import operations from '../src/operations.json' with { type: 'json' };
+import operations from '../src/resources/internal/operations.json' with { type: 'json' };
 assert.equal(process.env.MAC_AI_LIVE_TEST, '1', 'Use an isolated test database');
 assert.match(operations['services.context.compose.chat_sessions2'][1], /AND session_memory_version=\$3/);
 const base = 'http://127.0.0.1:' + Number(process.env.AI_API_PORT);
@@ -30,6 +30,32 @@ for (const path of [
   'api/model-settings/active',
 ])
   await api('/' + path);
+const spec = await api('/openapi');
+assert.ok(!Object.keys(spec.paths).some((path) => path.startsWith('/internal/')));
+for (const [path, method, dto] of [
+  ['/api/sessions/{session}/turns', 'post', 'BeginTurnDto'],
+  ['/api/admin/knowledge', 'put', 'UpdateDocumentDto'],
+  ['/api/admin/database/tables', 'post', 'CreateTableDto'],
+  ['/api/mcp', 'post', 'ChangeMcpDto'],
+]) {
+  const ref = spec.paths[path]?.[method]?.requestBody?.content?.['application/json']?.schema?.$ref;
+  assert.equal(ref, '#/components/schemas/' + dto);
+  assert.ok(spec.components.schemas[dto].required.length);
+}
+await api('/api/sessions', 'POST', { dir: 123 }, 400);
+await api('/api/sessions/0', 'GET', undefined, 400);
+await api('/api/sessions/1/turns', 'POST', { endpoint: '/unknown', request_body: {} }, 400);
+await api('/api/admin/knowledge', 'POST', { title: 'bad', content: 'body', enabled: 'false' }, 422);
+await api('/api/mcp', 'POST', { name: 'sample', action: 'tool', enabled: 'true' }, 422);
+await api('/api/huggingface/jobs?limit=0', 'GET', undefined, 422);
+await api('/api/huggingface/jobs?limit=1&offset=0');
+await api('/api/admin/database?page=0', 'GET', undefined, 422);
+await api(
+  '/api/admin/database/tables',
+  'POST',
+  { name: 'invalid', columns: [{ name: 'field', type: 'text', required: 'true' }] },
+  422,
+);
 const session = '/api/sessions/' + (await api('/api/sessions', 'POST', {})).id;
 const request = { endpoint: '/api/chat', request_body: { messages: [{ role: 'user', content: 'hello' }] } };
 const turn = session + '/turns/' + (await api(session + '/turns', 'POST', request)).id;
