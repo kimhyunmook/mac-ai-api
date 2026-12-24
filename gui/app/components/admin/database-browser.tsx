@@ -16,6 +16,7 @@ import db from "./css/database.module.css";
 
 const categories = [
   { label: "대화", tables: ["chat_sessions", "chat_turns", "chat_messages", "chat_embeddings"] },
+  { label: "지식 임베딩", tables: ["knowledge_documents", "knowledge_embeddings"] },
   { label: "스킬과 도구", tables: ["skills", "skill_resources", "skill_tools", "tools", "mcp_servers", "mcp_tool_events"] },
   { label: "모델", tables: ["model_catalog", "model_settings", "embedding_settings", "runtime_model_catalog"] },
   { label: "데이터와 학습", tables: ["datasets", "dataset_versions", "training_jobs", "trained_model_versions", "hf_import_jobs"] },

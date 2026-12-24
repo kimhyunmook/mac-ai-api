@@ -213,11 +213,14 @@ fn main() {
                             return Err("Python API stopped; check backend settings".into());
                         }
                     }
+                    // /ready also probes Ollama. The dashboard must open even when inference is offline.
                     if client
-                        .get(format!("{}/ready", config.url))
+                        .get(format!("{}/api/model-settings/active", config.url))
                         .bearer_auth(&config.key)
                         .send()
-                        .is_ok_and(|r| r.status().is_success())
+                        .and_then(|r| r.error_for_status())
+                        .and_then(|r| r.json::<serde_json::Value>())
+                        .is_ok_and(|body| body["active"].is_string())
                     {
                         break;
                     }
@@ -240,10 +243,25 @@ fn main() {
                 })?;
                 Ok(())
             })();
-            if result.is_err() {
+            if let Err(error) = result {
+                // Tauri panics on a setup error inside the macOS launch callback.
                 app.state::<Services>().stop();
+                let message = if error.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse) {
+                    "다른 프로그램이 앱 포트를 사용 중입니다. 실행 중인 Mac AI가 있는지 확인해 주세요."
+                } else if error.is::<dotenvy::Error>() {
+                    "설정 파일(.env)의 형식을 확인해 주세요."
+                } else {
+                    "로컬 서비스를 시작하지 못했습니다. PostgreSQL 연결과 앱 설정을 확인해 주세요."
+                };
+                eprintln!("Mac AI: {message}");
+                rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_title("Mac AI 시작 오류")
+                    .set_description(message)
+                    .show();
+                app.handle().exit(1);
             }
-            result
+            Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Unable to start Mac AI");

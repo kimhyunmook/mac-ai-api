@@ -64,6 +64,7 @@ export function useModelInventory() {
     refetchInterval: (query) => {
       const { job, embedding } = query.state.data ?? {};
       if (isInstalling(job)) return 1600;
+      if (query.state.data?.ollama_available === false) return 5000;
       if (embedding?.enabled && embedding.error) return 15000;
       return embedding?.enabled && (embedding.indexed ?? 0) < (embedding.total ?? 0) ? 3000 : false;
     },

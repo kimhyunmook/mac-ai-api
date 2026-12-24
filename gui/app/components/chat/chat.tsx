@@ -67,7 +67,7 @@ function createLiveReply() {
       } else if (stage.stage === "generating" && pending.stage) {
         pending = { ...pending, stage: { ...pending.stage, chunks: stage.chunks } };
       } else {
-        const keep = stage.stage === "plan" || stage.stage === "result" ||
+        const keep = stage.stage === "knowledge" || stage.stage === "plan" || stage.stage === "result" ||
           (stage.stage === "rag" && (stage.count != null || stage.failed));
         const items = keep ? [...pending.items, stage] : pending.items;
         pending = { ...pending, stage, items };
@@ -119,6 +119,7 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
   useEffect(() => setDesktop(isTauri()), []);
   const inventory = useModelInventory();
   const activeModel = inventory.data?.active ?? model;
+  const offline = inventory.data?.ollama_available === false;
   const skills = useSkills(initialRegistry);
   const registry = skills.data ?? initialRegistry;
   const sessions = useSessions(registry.configured !== false, projectDir);
@@ -395,8 +396,8 @@ export default function Chat({ model, registry: initialRegistry }: { model: stri
         <header className="bar">
           <span className="studio-title">AI Studio</span>
           <Link href="/admin/models" className="studio-model" prefetch={false}
-            title={`대시보드에서 모델 설정 · ${activeModel ?? "확인 필요"}`}>
-            <span>Ollama · {activeModel ?? "모델 확인 필요"}</span><Icon name="arrow" size={14} />
+            title={offline ? "Ollama를 실행하면 자동으로 다시 연결합니다" : `대시보드에서 모델 설정 · ${activeModel ?? "확인 필요"}`}>
+            <span>Ollama · {offline ? "연결 대기 중" : activeModel ?? "모델 확인 필요"}</span><Icon name="arrow" size={14} />
           </Link>
           <nav className="dashboard-links" aria-label="관리 화면">
             <Link href="/training" className="dashboard-link" prefetch={false}><Icon name="training" />모델 학습</Link>

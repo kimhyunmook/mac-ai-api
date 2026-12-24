@@ -1,0 +1,8 @@
+.info, .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; overflow-wrap: anywhere; line-height: 1.5; font-size: .86rem; }
+.info { background: var(--accent-soft); padding: 18px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 20px; }
+.info > div, .row > div { flex: 1 1 240px; min-width: 0; }
+.info p, .row p { margin: 4px 0; color: var(--subtle); }
+.info strong, .row strong { font-size: .98rem; }
+.row { border-top: 1px solid var(--border); padding: 14px 19px; }
+.row > span { font-size: .78rem; color: var(--subtle); }
+@media (max-width: 700px) { .row > div { flex-basis: 100%; } }

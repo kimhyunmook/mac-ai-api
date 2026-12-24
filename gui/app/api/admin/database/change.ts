@@ -1,6 +1,6 @@
 import { forwardSessions } from "../../sessions/store";
 
-export async function change(request: Request, resource: "records" | "tables") {
+export async function change(request: Request, resource: "records" | "tables" | "knowledge") {
   const host = request.headers.get("host") ?? "";
   const origin = request.headers.get("origin");
   if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) ||
@@ -12,8 +12,8 @@ export async function change(request: Request, resource: "records" | "tables") {
     return Response.json({ error: "JSON 요청이 필요합니다." }, { status: 415 });
   }
   const body = await request.text();
-  if (Buffer.byteLength(body) > (resource === "records" ? 512 * 1024 : 32768)) {
+  if (Buffer.byteLength(body) > (resource === "knowledge" ? 1024 * 1024 : resource === "records" ? 512 * 1024 : 32768)) {
     return Response.json({ error: "요청 데이터가 너무 큽니다." }, { status: 413 });
   }
-  return forwardSessions("/api/admin/database/" + resource, { method: request.method, body });
+  return forwardSessions(resource === "knowledge" ? "/api/admin/knowledge" : "/api/admin/database/" + resource, { method: request.method, body });
 }

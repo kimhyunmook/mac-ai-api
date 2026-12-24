@@ -1,5 +1,5 @@
 const stages = [
-  "session", "permission", "model_lookup", "history", "memory", "summary", "rag", "record", "dispatch",
+  "session", "permission", "model_lookup", "history", "memory", "summary", "rag", "knowledge", "record", "dispatch",
   "planning", "plan", "skill", "tool", "result", "model", "answer", "generating", "delta",
 ] as const;
 

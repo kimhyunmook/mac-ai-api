@@ -52,6 +52,11 @@ export function Overview() {
     </dl>
     {queries.some(q => q.isError) && <p className="error" role="alert">일부 정보를 갱신하지 못했습니다. 서버 연결을 확인해 주세요.</p>}
     <nav className={styles.menu} aria-label="관리 메뉴">
+      <Link href="/admin/knowledge" prefetch={false}>
+        <span><Icon name="studio" size={22} /></span>
+        <div><h2>지식 임베딩 · RAG</h2><p>파일 업로드와 직접 작성 · 지식 관리</p></div>
+        <Icon name="arrow" />
+      </Link>
       <Link href="/training" prefetch={false}>
         <span><Icon name="training" size={22} /></span>
         <div><h2>모델 학습</h2><p>데이터셋 등록과 학습 설정</p></div>
@@ -65,7 +70,12 @@ export function Overview() {
     </nav>
     <section className={styles.panel}>
       <header className={styles.recentHeading}><h2>최근 학습 작업</h2>
-        <Link href="/training" prefetch={false}>전체 보기 <Icon name="arrow" size={15} /></Link>
+        <Link href="/admin/knowledge" prefetch={false}>
+        <span><Icon name="studio" size={22} /></span>
+        <div><h2>지식 임베딩 · RAG</h2><p>파일 업로드와 직접 작성 · 지식 관리</p></div>
+        <Icon name="arrow" />
+      </Link>
+      <Link href="/training" prefetch={false}>전체 보기 <Icon name="arrow" size={15} /></Link>
       </header>
       {jobs.data?.jobs.slice(0, 5).map(job => <div className={styles.job} key={job.id}>
         <strong>{datasets.data?.datasets.find(d => d.id === job.dataset_id)?.name ?? job.model_id} · v{job.dataset_version}</strong>

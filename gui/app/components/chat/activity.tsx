@@ -21,6 +21,7 @@ function phase(event?: Activity) {
     case "model_lookup": return "선택 모델 확인 중";
     case "history": return "이전 대화 불러오는 중";
     case "memory": return "세션에 기억할 내용 확인 중";
+    case "knowledge": return `지식 임베딩 · 문서 ${event.count}건 참조`;
     case "rag": return event.failed ? "이전 대화 검색을 건너뛰었습니다" : event.count == null
       ? "RAG · 관련 대화 검색 중" : `RAG · 이전 대화 ${event.count}건 참조`;
     case "summary": return `이전 대화 요약 중 · ${event.count}턴 남음`;
@@ -68,6 +69,7 @@ export function ActivityLog({ items, live = false, latest = false, current, stat
   status?: string;
   onExpand?: () => void;
 }) {
+  const knowledge = items.find(item => item.stage === "knowledge");
   const retrieval = items.find(item => item.stage === "rag");
   const plan = items.find(item => item.stage === "plan");
   const objective = plan?.objective?.replace(/^(create_directory|create_file|append_file): /, (_, key) => tools[key] + " · ");
@@ -77,6 +79,7 @@ export function ActivityLog({ items, live = false, latest = false, current, stat
   const showIntro = live || (latest && results.length > 0);
   const title = status === "cancelled" ? "작업 중지" : status === "failed" ? "작업 미완료" : "작업 기록";
   return <section className={styles.log} aria-label="AI 작업 현황">
+    {knowledge && current?.stage !== "knowledge" && <div>{phase(knowledge)}</div>}
     {retrieval && current?.stage !== "rag" && <div>{phase(retrieval)}</div>}
     {showIntro && objective && <div className={styles.intro}>
       <div className="message-author">Ollama</div>
